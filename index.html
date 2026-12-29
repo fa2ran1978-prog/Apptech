@@ -1,0 +1,1655 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#10B981" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="매일 앱테크" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>매일 앱테크 - 리워드 & 계정 관리</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+    :root {
+      --bg: #F7F8FA;
+      --surface: #FFFFFF;
+      --primary: #10B981;
+      --primary-dark: #059669;
+      --primary-soft: #ECFDF5;
+      --text: #191F28;
+      --text-sub: #6B7684;
+      --border: #E5E8EB;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: 'Pretendard', 'Inter', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+      background-color: #EEF1F4;
+      color: var(--text);
+    }
+    .app-shell {
+      max-width: 480px;
+      min-height: 100vh;
+      margin: 0 auto;
+      background-color: var(--bg);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 0 40px rgba(15, 23, 42, 0.06);
+    }
+    .card {
+      background: var(--surface);
+      border-radius: 20px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+      border: 1px solid rgba(229, 232, 235, 0.65);
+    }
+    .tab-bar {
+      position: sticky;
+      bottom: 0;
+      z-index: 30;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .modal-backdrop {
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(2px);
+    }
+    .fade-in {
+      animation: fadeIn 0.2s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="sticky top-0 z-20 bg-[#F7F8FA]/95 backdrop-blur-md px-4 pt-4 pb-3 flex items-center justify-between border-b border-transparent">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500 flex items-center justify-center shadow-sm shadow-emerald-200 flex-shrink-0">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-[17px] font-bold tracking-tight leading-tight text-[#191F28] truncate" id="header-title">오늘의 루틴</h1>
+          <p class="text-[11px] font-medium text-[#6B7684] truncate" id="header-date"></p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 flex-shrink-0">
+        <button onclick="openBackupModal()" title="백업 및 복원" class="w-8 h-8 rounded-full bg-white border border-[#E5E8EB] flex items-center justify-center text-[#6B7684] hover:bg-gray-50 active:scale-95 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+          </svg>
+        </button>
+        <div id="header-action"></div>
+      </div>
+    </header>
+
+    <!-- Main Scroll Area -->
+    <main class="flex-1 px-4 pb-24 pt-1" id="main-content"></main>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="tab-bar px-1.5 pt-2 pb-3" aria-label="하단 내비게이션">
+      <div class="grid grid-cols-5 gap-0.5" id="nav-tabs"></div>
+    </nav>
+  </div>
+
+  <!-- Modal Root -->
+  <div id="modal-root" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center modal-backdrop p-0 sm:p-4">
+    <div id="modal-panel" class="bg-white w-full max-w-[480px] rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[88vh] overflow-y-auto p-5 fade-in"></div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed left-1/2 -translate-x-1/2 bottom-24 z-50 hidden bg-[#191F28] text-white text-[13px] font-medium px-4 py-2.5 rounded-full shadow-lg whitespace-nowrap transition-opacity duration-200"></div>
+
+  <script>
+    const STORAGE_KEY = 'daily_apptech_manager_v1';
+    const DEFAULT_CATEGORIES = ['만보기', '출석', '퀴즈', '쇼핑', '설문', '기타'];
+
+    function getTodayStr() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function formatDateKorean(dateStr) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      const days = ['일', '월', '화', '수', '목', '금', '토'];
+      return `${m}월 ${d}일 (${days[dt.getDay()]})`;
+    }
+
+    function formatWon(n) {
+      return Math.round(Number(n) || 0).toLocaleString('ko-KR') + '원';
+    }
+
+    function formatNum(n) {
+      return Math.round(Number(n) || 0).toLocaleString('ko-KR');
+    }
+
+    function uid(prefix) {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    function createDefaultData() {
+      const today = getTodayStr();
+      const apps = [
+        {
+          id: 'app_cashwalk',
+          name: '캐시워크',
+          category: '만보기',
+          color: '#F59E0B',
+          expectedDaily: 140,
+          cashRatio: 0.71,
+          unit: '캐시',
+          minWithdraw: 5600,
+          currentPoints: 3420,
+          memo: '오전 9시, 오후 6시 보물상자 확인',
+          link: 'https://www.cashwalk.com',
+          missions: [
+            { id: 'm1', title: '10,000보 보물상자 수령', expected: 100 },
+            { id: 'm2', title: '돈버는 퀴즈 참여', expected: 40 }
+          ]
+        },
+        {
+          id: 'app_toss',
+          name: '토스 만보기',
+          category: '만보기',
+          color: '#3B82F6',
+          expectedDaily: 160,
+          cashRatio: 1,
+          unit: '원',
+          minWithdraw: 100,
+          currentPoints: 1850,
+          memo: '버튼 누르기 + 주변 장소 방문 미션',
+          link: 'https://toss.im',
+          missions: [
+            { id: 'm3', title: '1,000/5,000/10,000보 수령', expected: 40 },
+            { id: 'm4', title: '함께 토스 켜기 & 광고 버튼', expected: 120 }
+          ]
+        },
+        {
+          id: 'app_bitbunny',
+          name: '비트버니',
+          category: '출석',
+          color: '#10B981',
+          expectedDaily: 150,
+          cashRatio: 1,
+          unit: '코인',
+          minWithdraw: 5000,
+          currentPoints: 4120,
+          memo: '오늘의 퀴즈 정답 검색 후 입력',
+          link: 'https://bitbunny.io',
+          missions: [
+            { id: 'm5', title: '매일 출석체크', expected: 50 },
+            { id: 'm6', title: '오늘의 퀴즈 풀기', expected: 100 }
+          ]
+        },
+        {
+          id: 'app_naverpay',
+          name: '네이버페이',
+          category: '쇼핑',
+          color: '#03C75A',
+          expectedDaily: 85,
+          cashRatio: 1,
+          unit: 'P',
+          minWithdraw: 100,
+          currentPoints: 2340,
+          memo: '혜택 탭 클릭 적립 전부 눌러두기',
+          link: 'https://pay.naver.com',
+          missions: [
+            { id: 'm7', title: '클릭하고 즉시 적립 받기', expected: 85 }
+          ]
+        },
+        {
+          id: 'app_panel',
+          name: '패널파워',
+          category: '설문',
+          color: '#8B5CF6',
+          expectedDaily: 300,
+          cashRatio: 1,
+          unit: 'P',
+          minWithdraw: 10000,
+          currentPoints: 6800,
+          memo: '주간 메일함 설문조사 놓치지 않기',
+          link: 'https://www.panel.co.kr',
+          missions: [
+            { id: 'm8', title: '신규 설문조사 확인', expected: 300 }
+          ]
+        }
+      ];
+
+      const dailyLogs = {};
+      dailyLogs[today] = {
+        m1: { done: true, earned: 100 },
+        m2: { done: true, earned: 32 },
+        m3: { done: true, earned: 40 },
+        m5: { done: true, earned: 50 },
+        m7: { done: true, earned: 90 }
+      };
+
+      const settlements = [
+        {
+          id: 's1',
+          date: '2026-12-22',
+          appId: 'app_toss',
+          appName: '토스 만보기',
+          amount: 5000,
+          method: '현금화',
+          memo: '토스뱅크 계좌 이체'
+        },
+        {
+          id: 's2',
+          date: '2026-12-15',
+          appId: 'app_bitbunny',
+          appName: '비트버니',
+          amount: 5000,
+          method: '기프티콘 교환',
+          memo: '스타벅스 아메리카노 교환'
+        },
+        {
+          id: 's3',
+          date: '2026-12-03',
+          appId: 'app_naverpay',
+          appName: '네이버페이',
+          amount: 3400,
+          method: '네이버페이 전환',
+          memo: '생필품 결제 시 포인트 사용'
+        }
+      ];
+
+      const monthlyHistory = [
+        { month: '7월', amount: 11200 },
+        { month: '8월', amount: 14800 },
+        { month: '9월', amount: 12900 },
+        { month: '10월', amount: 16400 },
+        { month: '11월', amount: 18900 },
+        { month: '12월', amount: 13712 }
+      ];
+
+      const accounts = [
+        {
+          id: 'acc_1',
+          appName: '캐시워크',
+          loginType: '카카오 로그인',
+          username: 'example_user@kakao.com',
+          password: '',
+          memo: '예시 계정 (수정해서 사용하세요)'
+        },
+        {
+          id: 'acc_2',
+          appName: '비트버니',
+          loginType: '이메일 로그인',
+          username: 'sample_id@email.com',
+          password: 'sample_password_123',
+          memo: '예시 계정 · 출금 인증 휴대폰 번호 연결'
+        },
+        {
+          id: 'acc_3',
+          appName: '패널파워',
+          loginType: '이메일 로그인',
+          username: 'panel_sample@email.com',
+          password: 'demo_pw_change_me',
+          memo: '예시 계정 · 매월 초 설문 메일 확인'
+        }
+      ];
+
+      return {
+        lastActiveDate: today,
+        monthlyGoal: 25000,
+        categories: [...DEFAULT_CATEGORIES],
+        apps,
+        dailyLogs,
+        settlements,
+        monthlyHistory,
+        accounts
+      };
+    }
+
+    let state = loadState();
+    let activeTab = 'home'; // home | apps | accounts | stats | settlements
+    let appFilter = '전체';
+    let accountSearch = '';
+    let revealedPasswords = {};
+    let charts = {};
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return createDefaultData();
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.apps)) return createDefaultData();
+        if (!Array.isArray(parsed.categories) || parsed.categories.length === 0) {
+          parsed.categories = [...DEFAULT_CATEGORIES];
+        }
+        if (!parsed.categories.includes('기타')) {
+          parsed.categories.push('기타');
+        }
+        if (!Array.isArray(parsed.accounts)) {
+          parsed.accounts = [];
+        }
+        if (!Array.isArray(parsed.settlements)) {
+          parsed.settlements = [];
+        }
+        if (!Array.isArray(parsed.monthlyHistory)) {
+          parsed.monthlyHistory = createDefaultData().monthlyHistory;
+        }
+        const today = getTodayStr();
+        if (parsed.lastActiveDate !== today) {
+          parsed.lastActiveDate = today;
+          if (!parsed.dailyLogs) parsed.dailyLogs = {};
+          if (!parsed.dailyLogs[today]) parsed.dailyLogs[today] = {};
+        }
+        return parsed;
+      } catch (e) {
+        return createDefaultData();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        // Ignore storage errors in restricted environments
+      }
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden', 'opacity-0');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => {
+        el.classList.add('opacity-0');
+        setTimeout(() => el.classList.add('hidden'), 200);
+      }, 2100);
+    }
+
+    function copyText(text, label) {
+      if (!text) {
+        showToast('복사할 내용이 없습니다.');
+        return;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          showToast(`${label} 복사 완료!`);
+        }).catch(() => fallbackCopy(text, label));
+      } else {
+        fallbackCopy(text, label);
+      }
+    }
+
+    function fallbackCopy(text, label) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(`${label} 복사 완료!`);
+      } catch (e) {
+        showToast('복사에 실패했습니다.');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function getAllMissions() {
+      const list = [];
+      state.apps.forEach(app => {
+        (app.missions || []).forEach(m => {
+          list.push({ ...m, app });
+        });
+      });
+      return list;
+    }
+
+    function getTodayLog() {
+      const today = getTodayStr();
+      if (!state.dailyLogs[today]) state.dailyLogs[today] = {};
+      return state.dailyLogs[today];
+    }
+
+    function getTodaySummary() {
+      const missions = getAllMissions();
+      const log = getTodayLog();
+      let doneCount = 0;
+      let expectedTotal = 0;
+      let earnedWon = 0;
+      missions.forEach(({ id, expected, app }) => {
+        const expWon = Math.round((Number(expected) || 0) * (Number(app.cashRatio) || 1));
+        expectedTotal += expWon;
+        const entry = log[id];
+        if (entry && entry.done) {
+          doneCount++;
+          const pts = entry.earned !== undefined ? Number(entry.earned) : Number(expected) || 0;
+          earnedWon += Math.round(pts * (Number(app.cashRatio) || 1));
+        }
+      });
+      return {
+        totalCount: missions.length,
+        doneCount,
+        expectedTotal,
+        earnedWon,
+        pct: missions.length ? Math.round((doneCount / missions.length) * 100) : 0
+      };
+    }
+
+    function getCategoryBadgeClass(cat) {
+      const map = {
+        '만보기': 'bg-blue-50 text-blue-600',
+        '출석': 'bg-emerald-50 text-emerald-600',
+        '설문': 'bg-purple-50 text-purple-600',
+        '퀴즈': 'bg-amber-50 text-amber-600',
+        '쇼핑': 'bg-green-50 text-green-600',
+        '기타': 'bg-gray-100 text-gray-600'
+      };
+      if (map[cat]) return map[cat];
+      const palette = [
+        'bg-rose-50 text-rose-600',
+        'bg-indigo-50 text-indigo-600',
+        'bg-cyan-50 text-cyan-700',
+        'bg-orange-50 text-orange-600',
+        'bg-teal-50 text-teal-700'
+      ];
+      let hash = 0;
+      for (let i = 0; i < String(cat).length; i++) {
+        hash = (hash * 31 + String(cat).charCodeAt(i)) % palette.length;
+      }
+      return palette[Math.abs(hash)];
+    }
+
+    function getLoginBadgeClass(type) {
+      const map = {
+        '카카오 로그인': 'bg-yellow-50 text-yellow-700',
+        '네이버 로그인': 'bg-green-50 text-green-700',
+        '구글 로그인': 'bg-blue-50 text-blue-600',
+        '애플 로그인': 'bg-gray-100 text-gray-700',
+        '휴대폰 로그인': 'bg-purple-50 text-purple-600',
+        '이메일 로그인': 'bg-emerald-50 text-emerald-700'
+      };
+      return map[type] || 'bg-gray-100 text-gray-600';
+    }
+
+    function destroyCharts() {
+      Object.values(charts).forEach(c => {
+        try { c.destroy(); } catch (e) {}
+      });
+      charts = {};
+    }
+
+    function renderNav() {
+      const items = [
+        {
+          id: 'home',
+          label: '홈',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5.5v-6.5h-5V21H4a1 1 0 01-1-1v-9.5z"/></svg>`
+        },
+        {
+          id: 'apps',
+          label: '앱 목록',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>`
+        },
+        {
+          id: 'accounts',
+          label: '계정',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>`
+        },
+        {
+          id: 'stats',
+          label: '통계',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>`
+        },
+        {
+          id: 'settlements',
+          label: '정산',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>`
+        }
+      ];
+
+      const container = document.getElementById('nav-tabs');
+      container.innerHTML = items.map(it => {
+        const active = activeTab === it.id;
+        return `
+          <button onclick="switchTab('${it.id}')" class="flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors ${active ? 'text-emerald-600' : 'text-[#8B95A1] hover:text-[#4E5968]'}">
+            ${it.icon}
+            <span class="text-[10.5px] mt-1 ${active ? 'font-bold' : 'font-medium'}">${it.label}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderHeader() {
+      const titles = {
+        home: '오늘의 루틴',
+        apps: '내 앱테크 목록',
+        accounts: '계정·비밀번호',
+        stats: '수익 통계',
+        settlements: '정산 기록'
+      };
+      document.getElementById('header-title').textContent = titles[activeTab];
+      document.getElementById('header-date').textContent = formatDateKorean(getTodayStr()) + ' · 자동 저장';
+
+      const actionEl = document.getElementById('header-action');
+      if (activeTab === 'home') {
+        actionEl.innerHTML = `<button onclick="resetTodayChecklist()" class="text-[12px] font-semibold text-[#6B7684] bg-white border border-[#E5E8EB] px-3 py-1.5 rounded-full hover:bg-gray-50 active:scale-95 transition">초기화</button>`;
+      } else if (activeTab === 'apps') {
+        actionEl.innerHTML = `<button onclick="openAppModal()" class="text-[12px] font-semibold text-white bg-emerald-500 px-3 py-1.5 rounded-full shadow-sm hover:bg-emerald-600 active:scale-95 transition">+ 앱 추가</button>`;
+      } else if (activeTab === 'accounts') {
+        actionEl.innerHTML = `<button onclick="openAccountModal()" class="text-[12px] font-semibold text-white bg-emerald-500 px-3 py-1.5 rounded-full shadow-sm hover:bg-emerald-600 active:scale-95 transition">+ 계정</button>`;
+      } else if (activeTab === 'stats') {
+        actionEl.innerHTML = `<button onclick="openGoalModal()" class="text-[12px] font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full hover:bg-emerald-100 active:scale-95 transition">목표 설정</button>`;
+      } else {
+        actionEl.innerHTML = `<button onclick="openSettlementModal()" class="text-[12px] font-semibold text-white bg-emerald-500 px-3 py-1.5 rounded-full shadow-sm hover:bg-emerald-600 active:scale-95 transition">+ 기록</button>`;
+      }
+    }
+
+    function renderHome() {
+      const summary = getTodaySummary();
+      const missions = getAllMissions();
+      const log = getTodayLog();
+
+      const main = document.getElementById('main-content');
+      main.innerHTML = `
+        <div class="space-y-4 fade-in">
+          <!-- Hero Progress Card -->
+          <section class="card p-5 bg-gradient-to-br from-emerald-500 to-teal-600 text-white border-0 shadow-md shadow-emerald-200/60">
+            <div class="flex items-start justify-between">
+              <div>
+                <p class="text-[12px] font-medium text-emerald-100">오늘 모은 수익 (현금 환산)</p>
+                <p class="text-[30px] font-extrabold tracking-tight mt-0.5 leading-tight">${formatWon(summary.earnedWon)}</p>
+              </div>
+              <div class="text-right">
+                <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-white/20 text-[12px] font-bold">
+                  ${summary.doneCount} / ${summary.totalCount} 완료
+                </span>
+                <p class="text-[11px] text-emerald-100 mt-1.5">예상 ${formatWon(summary.expectedTotal)}</p>
+              </div>
+            </div>
+            <div class="mt-4">
+              <div class="w-full h-2.5 bg-white/25 rounded-full overflow-hidden">
+                <div class="h-full bg-white rounded-full transition-all duration-300" style="width:${summary.pct}%"></div>
+              </div>
+              <div class="flex justify-between text-[11px] text-emerald-50 mt-1.5 font-medium">
+                <span>오늘의 진행률 ${summary.pct}%</span>
+                <span>${summary.doneCount === summary.totalCount && summary.totalCount > 0 ? '오늘 루틴 모두 완료! 🎉' : `${summary.totalCount - summary.doneCount}개 남음`}</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Checklist Section -->
+          <section>
+            <div class="flex items-center justify-between px-1 mb-2.5">
+              <h2 class="text-[15px] font-bold text-[#191F28]">일일 미션 체크리스트</h2>
+              <span class="text-[12px] text-[#6B7684] font-medium">항목을 탭해 완료</span>
+            </div>
+
+            ${missions.length === 0 ? `
+              <div class="card p-8 text-center">
+                <p class="text-[14px] font-semibold text-[#4E5968]">등록된 미션이 없습니다</p>
+                <p class="text-[12px] text-[#8B95A1] mt-1">앱 목록에서 앱과 일일 미션을 추가해 보세요.</p>
+                <button onclick="switchTab('apps')" class="mt-3 text-[13px] font-semibold text-emerald-600 bg-emerald-50 px-4 py-2 rounded-xl">앱 목록으로 이동</button>
+              </div>
+            ` : `
+              <div class="space-y-2.5">
+                ${missions.map(({ id, title, expected, app }) => {
+                  const entry = log[id] || { done: false, earned: expected };
+                  const done = !!entry.done;
+                  const earnedPts = entry.earned !== undefined ? entry.earned : expected;
+                  const wonVal = Math.round((Number(earnedPts) || 0) * (Number(app.cashRatio) || 1));
+                  return `
+                    <div class="card p-3.5 flex items-center gap-3 transition-all ${done ? 'bg-[#FBFDFC]' : ''}">
+                      <button onclick="toggleMission('${id}')" aria-label="완료 체크" class="w-7 h-7 rounded-full flex-shrink-0 flex items-center justify-center border-2 transition-all active:scale-90 ${done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-[#D1D6DB] bg-white text-transparent hover:border-emerald-400'}">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+                        </svg>
+                      </button>
+
+                      <div class="flex-1 min-w-0 cursor-pointer" onclick="toggleMission('${id}')">
+                        <div class="flex items-center gap-1.5">
+                          <span class="w-2 h-2 rounded-full flex-shrink-0" style="background:${app.color}"></span>
+                          <span class="text-[12px] font-semibold text-[#6B7684] truncate">${escapeHtml(app.name)}</span>
+                          <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getCategoryBadgeClass(app.category)}">${escapeHtml(app.category)}</span>
+                        </div>
+                        <p class="text-[14px] font-semibold mt-0.5 truncate ${done ? 'line-through text-[#8B95A1]' : 'text-[#191F28]'}">${escapeHtml(title)}</p>
+                        <p class="text-[11px] font-medium mt-0.5 ${done ? 'text-emerald-600' : 'text-[#8B95A1]'}">
+                          ${done ? `획득 ${formatNum(earnedPts)}${escapeHtml(app.unit)} (약 ${formatWon(wonVal)})` : `예상 +${formatNum(expected)}${escapeHtml(app.unit)}`}
+                        </p>
+                      </div>
+
+                      <button onclick="openEarnModal('${id}')" class="flex-shrink-0 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border transition active:scale-95 ${done ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-[#F2F4F6] text-[#4E5968] border-transparent hover:bg-gray-200'}">
+                        ${done ? '수정' : '수익 입력'}
+                      </button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </section>
+
+          <!-- Quick Snapshot -->
+          <section class="grid grid-cols-2 gap-3 pt-1">
+            <div class="card p-4">
+              <p class="text-[11px] font-medium text-[#6B7684]">총 보유 포인트 가치</p>
+              <p class="text-[18px] font-bold text-[#191F28] mt-1">${formatWon(getTotalHoldingsWon())}</p>
+              <p class="text-[11px] text-emerald-600 font-medium mt-1">${state.apps.length}개 앱 관리 중</p>
+            </div>
+            <div class="card p-4">
+              <p class="text-[11px] font-medium text-[#6B7684]">누적 출금/전환</p>
+              <p class="text-[18px] font-bold text-[#191F28] mt-1">${formatWon(getTotalSettledWon())}</p>
+              <p class="text-[11px] text-[#6B7684] font-medium mt-1">${state.settlements.length}건 정산 완료</p>
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    function getTotalHoldingsWon() {
+      return state.apps.reduce((sum, a) => sum + Math.round((Number(a.currentPoints) || 0) * (Number(a.cashRatio) || 1)), 0);
+    }
+
+    function getTotalSettledWon() {
+      return state.settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+    }
+
+    function renderApps() {
+      const categories = ['전체', ...state.categories];
+      if (!categories.includes(appFilter)) appFilter = '전체';
+      const filtered = appFilter === '전체' ? state.apps : state.apps.filter(a => a.category === appFilter);
+
+      const main = document.getElementById('main-content');
+      main.innerHTML = `
+        <div class="space-y-3.5 fade-in">
+          <!-- Category Chips + Custom Manage Button -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+            ${categories.map(cat => `
+              <button onclick="setAppFilter('${escapeAttr(cat)}')" class="px-3.5 py-1.5 rounded-full text-[12px] font-semibold flex-shrink-0 transition ${appFilter === cat ? 'bg-[#191F28] text-white' : 'bg-white text-[#6B7684] border border-[#E5E8EB] hover:bg-gray-50'}">
+                ${escapeHtml(cat)}
+              </button>
+            `).join('')}
+            <button onclick="openCategoryModal()" class="px-3 py-1.5 rounded-full text-[12px] font-semibold flex-shrink-0 bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">
+              + 카테고리
+            </button>
+          </div>
+
+          <!-- Summary Strip -->
+          <div class="card px-4 py-3 flex items-center justify-between bg-emerald-50/70 border-emerald-100">
+            <span class="text-[12px] font-semibold text-emerald-800">보유 리워드 현금 환산 합계</span>
+            <span class="text-[15px] font-bold text-emerald-700">${formatWon(getTotalHoldingsWon())}</span>
+          </div>
+
+          <!-- App Cards -->
+          <div class="space-y-3">
+            ${filtered.length === 0 ? `
+              <div class="card p-8 text-center text-[13px] text-[#8B95A1]">해당 카테고리의 앱이 없습니다.</div>
+            ` : filtered.map(app => {
+              const cashVal = Math.round((Number(app.currentPoints) || 0) * (Number(app.cashRatio) || 1));
+              const minW = Math.max(1, Number(app.minWithdraw) || 1);
+              const pct = Math.min(100, Math.round(((Number(app.currentPoints) || 0) / minW) * 100));
+              const canWithdraw = (Number(app.currentPoints) || 0) >= minW;
+              return `
+                <article class="card p-4">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <div class="w-10 h-10 rounded-2xl flex items-center justify-center text-white font-bold text-[16px] flex-shrink-0 shadow-sm" style="background:${app.color}">
+                        ${escapeHtml(app.name.slice(0, 1))}
+                      </div>
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <h3 class="text-[15px] font-bold text-[#191F28] truncate">${escapeHtml(app.name)}</h3>
+                          <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getCategoryBadgeClass(app.category)}">${escapeHtml(app.category)}</span>
+                        </div>
+                        <p class="text-[11px] text-[#6B7684] mt-0.5">일 예상 ${formatNum(app.expectedDaily)}${escapeHtml(app.unit)} · 1${escapeHtml(app.unit)} = ${app.cashRatio}원</p>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1 flex-shrink-0">
+                      <button onclick="openAppModal('${app.id}')" class="p-1.5 rounded-lg text-[#8B95A1] hover:bg-gray-100 hover:text-[#191F28]" title="수정">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                      </button>
+                      <button onclick="deleteApp('${app.id}')" class="p-1.5 rounded-lg text-[#8B95A1] hover:bg-red-50 hover:text-red-500" title="삭제">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="mt-3.5 bg-[#F7F8FA] rounded-2xl p-3">
+                    <div class="flex items-baseline justify-between">
+                      <span class="text-[12px] font-medium text-[#6B7684]">현재 보유</span>
+                      <div class="text-right">
+                        <span class="text-[16px] font-bold text-[#191F28]">${formatNum(app.currentPoints)}${escapeHtml(app.unit)}</span>
+                        <span class="text-[11px] text-[#6B7684] ml-1">(약 ${formatWon(cashVal)})</span>
+                      </div>
+                    </div>
+                    <div class="w-full h-2 bg-[#E5E8EB] rounded-full overflow-hidden mt-2">
+                      <div class="h-full rounded-full transition-all duration-300 ${canWithdraw ? 'bg-emerald-500' : 'bg-blue-500'}" style="width:${pct}%"></div>
+                    </div>
+                    <div class="flex items-center justify-between mt-1.5 text-[11px]">
+                      <span class="${canWithdraw ? 'text-emerald-600 font-bold' : 'text-[#6B7684] font-medium'}">
+                        ${canWithdraw ? '출금 가능!' : `최소 출금까지 ${formatNum(minW - app.currentPoints)}${escapeHtml(app.unit)}`}
+                      </span>
+                      <span class="font-semibold text-[#4E5968]">${pct}%</span>
+                    </div>
+                  </div>
+
+                  ${app.memo ? `<p class="text-[12px] text-[#6B7684] mt-2.5 px-1">💡 ${escapeHtml(app.memo)}</p>` : ''}
+                </article>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAccounts() {
+      const q = accountSearch.trim().toLowerCase();
+      const filtered = state.accounts.filter(acc => {
+        if (!q) return true;
+        return [acc.appName, acc.loginType, acc.username, acc.memo]
+          .some(v => String(v || '').toLowerCase().includes(q));
+      });
+
+      const main = document.getElementById('main-content');
+      main.innerHTML = `
+        <div class="space-y-3.5 fade-in">
+          <!-- Security Notice -->
+          <div class="card px-4 py-3 bg-amber-50/80 border-amber-200/80 flex items-start gap-2.5">
+            <svg class="w-4 h-4 text-amber-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86l-7.5 13A2 2 0 004.5 20h15a2 2 0 001.71-3.14l-7.5-13a2 2 0 00-3.42 0z"/>
+            </svg>
+            <p class="text-[11.5px] leading-relaxed text-amber-900">
+              계정 정보는 <strong>현재 기기 브라우저</strong>에만 저장됩니다. 중요한 은행·포털 비밀번호 대신 앱테크 전용 계정의 간편 메모용으로 사용해 주세요.
+            </p>
+          </div>
+
+          <!-- Search Input -->
+          <div class="relative">
+            <svg class="w-4 h-4 text-[#8B95A1] absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/>
+            </svg>
+            <input
+              type="text"
+              value="${escapeAttr(accountSearch)}"
+              oninput="updateAccountSearch(this.value)"
+              placeholder="앱 이름, 아이디, 로그인 방식 검색"
+              class="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-white border border-[#E5E8EB] text-[13px] focus:outline-none focus:ring-2 focus:ring-emerald-400"
+            />
+          </div>
+
+          <!-- Account List -->
+          <div class="space-y-3" id="accounts-list">
+            ${filtered.length === 0 ? `
+              <div class="card p-8 text-center">
+                <p class="text-[14px] font-semibold text-[#4E5968]">등록된 계정 정보가 없습니다</p>
+                <p class="text-[12px] text-[#8B95A1] mt-1">우측 상단 [+ 계정] 버튼으로 추가해 보세요.</p>
+              </div>
+            ` : filtered.map(acc => renderAccountCard(acc)).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAccountCard(acc) {
+      const isShown = !!revealedPasswords[acc.id];
+      const hasPw = Boolean(acc.password && acc.password.length > 0);
+      const pwDisplay = hasPw ? (isShown ? acc.password : '•'.repeat(Math.min(12, Math.max(8, acc.password.length)))) : '간편 로그인 (비밀번호 없음)';
+
+      return `
+        <article class="card p-4">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <h3 class="text-[15px] font-bold text-[#191F28] truncate">${escapeHtml(acc.appName)}</h3>
+                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${getLoginBadgeClass(acc.loginType)}">${escapeHtml(acc.loginType)}</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 flex-shrink-0">
+              <button onclick="openAccountModal('${acc.id}')" class="p-1.5 rounded-lg text-[#8B95A1] hover:bg-gray-100 hover:text-[#191F28]" title="수정">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+              </button>
+              <button onclick="deleteAccount('${acc.id}')" class="p-1.5 rounded-lg text-[#8B95A1] hover:bg-red-50 hover:text-red-500" title="삭제">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="mt-3 space-y-2">
+            <div class="bg-[#F7F8FA] rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-[10.5px] font-semibold text-[#8B95A1]">아이디 / 이메일</p>
+                <p class="text-[13px] font-semibold text-[#191F28] truncate mt-0.5">${escapeHtml(acc.username || '-')}</p>
+              </div>
+              <button onclick="copyAccountField('${acc.id}', 'username')" class="flex-shrink-0 text-[11px] font-semibold text-emerald-700 bg-white border border-[#E5E8EB] px-2.5 py-1 rounded-lg hover:bg-emerald-50 active:scale-95 transition">
+                복사
+              </button>
+            </div>
+
+            <div class="bg-[#F7F8FA] rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-[10.5px] font-semibold text-[#8B95A1]">비밀번호</p>
+                <p class="text-[13px] font-semibold ${hasPw ? 'text-[#191F28]' : 'text-[#8B95A1]'} truncate mt-0.5">${escapeHtml(pwDisplay)}</p>
+              </div>
+              ${hasPw ? `
+                <div class="flex items-center gap-1 flex-shrink-0">
+                  <button onclick="toggleRevealPassword('${acc.id}')" class="text-[11px] font-semibold text-[#4E5968] bg-white border border-[#E5E8EB] px-2 py-1 rounded-lg hover:bg-gray-100 active:scale-95 transition">
+                    ${isShown ? '숨김' : '보기'}
+                  </button>
+                  <button onclick="copyAccountField('${acc.id}', 'password')" class="text-[11px] font-semibold text-emerald-700 bg-white border border-[#E5E8EB] px-2 py-1 rounded-lg hover:bg-emerald-50 active:scale-95 transition">
+                    복사
+                  </button>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+
+          ${acc.memo ? `<p class="text-[11.5px] text-[#6B7684] mt-2.5 px-1">📝 ${escapeHtml(acc.memo)}</p>` : ''}
+        </article>
+      `;
+    }
+
+    function updateAccountSearch(val) {
+      accountSearch = val;
+      const listEl = document.getElementById('accounts-list');
+      if (!listEl) return;
+      const q = accountSearch.trim().toLowerCase();
+      const filtered = state.accounts.filter(acc => {
+        if (!q) return true;
+        return [acc.appName, acc.loginType, acc.username, acc.memo]
+          .some(v => String(v || '').toLowerCase().includes(q));
+      });
+      listEl.innerHTML = filtered.length === 0
+        ? `<div class="card p-8 text-center text-[13px] text-[#8B95A1]">검색 결과가 없습니다.</div>`
+        : filtered.map(acc => renderAccountCard(acc)).join('');
+    }
+
+    function toggleRevealPassword(id) {
+      revealedPasswords[id] = !revealedPasswords[id];
+      renderAccounts();
+    }
+
+    function copyAccountField(id, field) {
+      const acc = state.accounts.find(a => a.id === id);
+      if (!acc) return;
+      const label = field === 'password' ? '비밀번호' : '아이디';
+      copyText(acc[field] || '', label);
+    }
+
+    function renderStats() {
+      const todaySummary = getTodaySummary();
+      const decAmount = getCurrentMonthTotal();
+      const weeklyAmount = Math.round(decAmount * 0.28 + todaySummary.earnedWon);
+      const goal = Math.max(1000, Number(state.monthlyGoal) || 25000);
+      const goalPct = Math.min(100, Math.round((decAmount / goal) * 100));
+
+      const main = document.getElementById('main-content');
+      main.innerHTML = `
+        <div class="space-y-4 fade-in">
+          <!-- Period Summary -->
+          <div class="grid grid-cols-3 gap-2.5">
+            <div class="card p-3.5 text-center">
+              <p class="text-[11px] font-medium text-[#6B7684]">오늘</p>
+              <p class="text-[15px] font-bold text-emerald-600 mt-1">${formatWon(todaySummary.earnedWon)}</p>
+            </div>
+            <div class="card p-3.5 text-center">
+              <p class="text-[11px] font-medium text-[#6B7684]">이번 주</p>
+              <p class="text-[15px] font-bold text-[#191F28] mt-1">${formatWon(weeklyAmount)}</p>
+            </div>
+            <div class="card p-3.5 text-center">
+              <p class="text-[11px] font-medium text-[#6B7684]">이번 달</p>
+              <p class="text-[15px] font-bold text-[#191F28] mt-1">${formatWon(decAmount)}</p>
+            </div>
+          </div>
+
+          <!-- Monthly Goal -->
+          <section class="card p-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <h2 class="text-[14px] font-bold text-[#191F28]">12월 목표 수익</h2>
+                <p class="text-[12px] text-[#6B7684] mt-0.5">${formatWon(decAmount)} / ${formatWon(goal)}</p>
+              </div>
+              <span class="text-[18px] font-extrabold text-emerald-600">${goalPct}%</span>
+            </div>
+            <div class="w-full h-3 bg-[#F2F4F6] rounded-full overflow-hidden mt-3">
+              <div class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width:${goalPct}%"></div>
+            </div>
+            <p class="text-[11px] text-[#6B7684] mt-2">
+              ${decAmount >= goal ? '이번 달 목표를 달성했습니다! 대단해요 👏' : `목표 달성까지 ${formatWon(goal - decAmount)} 남았어요.`}
+            </p>
+          </section>
+
+          <!-- Monthly Trend Chart -->
+          <section class="card p-4">
+            <h2 class="text-[14px] font-bold text-[#191F28] mb-3">월별 수익 추이</h2>
+            <div class="relative h-56">
+              <canvas id="monthlyChart"></canvas>
+            </div>
+          </section>
+
+          <!-- Per-App Share Chart -->
+          <section class="card p-4">
+            <h2 class="text-[14px] font-bold text-[#191F28] mb-3">앱별 보유 리워드 비중</h2>
+            <div class="relative h-56">
+              <canvas id="appShareChart"></canvas>
+            </div>
+          </section>
+        </div>
+      `;
+
+      setTimeout(() => {
+        destroyCharts();
+        const monthlyCtx = document.getElementById('monthlyChart');
+        if (monthlyCtx && window.Chart) {
+          const labels = state.monthlyHistory.map(h => h.month);
+          const data = state.monthlyHistory.map((h, i) => i === state.monthlyHistory.length - 1 ? decAmount : h.amount);
+          charts.monthly = new Chart(monthlyCtx, {
+            type: 'bar',
+            data: {
+              labels,
+              datasets: [{
+                label: '수익(원)',
+                data,
+                backgroundColor: data.map((_, i) => i === data.length - 1 ? '#10B981' : '#D1FAE5'),
+                borderRadius: 8,
+                barThickness: 24
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { display: false },
+                tooltip: {
+                  callbacks: { label: ctx => formatWon(ctx.raw) }
+                }
+              },
+              scales: {
+                y: {
+                  beginAtZero: true,
+                  grid: { color: '#F2F4F6' },
+                  ticks: {
+                    font: { size: 11 },
+                    color: '#8B95A1',
+                    callback: v => (v / 1000) + '천원'
+                  }
+                },
+                x: {
+                  grid: { display: false },
+                  ticks: { font: { size: 12, weight: '600' }, color: '#4E5968' }
+                }
+              }
+            }
+          });
+        }
+
+        const appCtx = document.getElementById('appShareChart');
+        if (appCtx && window.Chart) {
+          const appLabels = state.apps.map(a => a.name);
+          const appValues = state.apps.map(a => Math.max(0, Math.round((Number(a.currentPoints) || 0) * (Number(a.cashRatio) || 1))));
+          const appColors = state.apps.map(a => a.color || '#10B981');
+          charts.share = new Chart(appCtx, {
+            type: 'doughnut',
+            data: {
+              labels: appLabels,
+              datasets: [{
+                data: appValues,
+                backgroundColor: appColors,
+                borderWidth: 2,
+                borderColor: '#FFFFFF'
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              cutout: '62%',
+              plugins: {
+                legend: {
+                  position: 'bottom',
+                  labels: { boxWidth: 10, font: { size: 11 }, color: '#4E5968', padding: 12 }
+                },
+                tooltip: {
+                  callbacks: { label: ctx => `${ctx.label}: ${formatWon(ctx.raw)}` }
+                }
+              }
+            }
+          });
+        }
+      }, 20);
+    }
+
+    function getCurrentMonthTotal() {
+      return getTotalSettledWon() + getTodaySummary().earnedWon;
+    }
+
+    function renderSettlements() {
+      const total = getTotalSettledWon();
+      const sorted = [...state.settlements].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+      const main = document.getElementById('main-content');
+      main.innerHTML = `
+        <div class="space-y-4 fade-in">
+          <!-- Total Card -->
+          <section class="card p-5 bg-[#191F28] text-white border-0">
+            <p class="text-[12px] text-gray-300 font-medium">총 누적 출금 / 전환 금액</p>
+            <p class="text-[28px] font-extrabold tracking-tight mt-1">${formatWon(total)}</p>
+            <p class="text-[11px] text-gray-400 mt-1.5">총 ${state.settlements.length}건의 정산 기록</p>
+          </section>
+
+          <!-- Log List -->
+          <section>
+            <div class="flex items-center justify-between px-1 mb-2.5">
+              <h2 class="text-[15px] font-bold text-[#191F28]">정산 내역</h2>
+              <span class="text-[12px] text-[#6B7684]">최신순</span>
+            </div>
+
+            ${sorted.length === 0 ? `
+              <div class="card p-8 text-center text-[13px] text-[#8B95A1]">아직 정산 기록이 없습니다.</div>
+            ` : `
+              <div class="space-y-2.5">
+                ${sorted.map(s => `
+                  <div class="card p-4 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-[14px] font-bold text-[#191F28] truncate">${escapeHtml(s.appName)}</span>
+                        <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">${escapeHtml(s.method)}</span>
+                      </div>
+                      <p class="text-[12px] text-[#6B7684] mt-1">${escapeHtml(s.date)}${s.memo ? ` · ${escapeHtml(s.memo)}` : ''}</p>
+                    </div>
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                      <span class="text-[15px] font-bold text-emerald-600">+${formatWon(s.amount)}</span>
+                      <button onclick="deleteSettlement('${s.id}')" class="p-1.5 rounded-lg text-[#8B95A1] hover:bg-red-50 hover:text-red-500" title="삭제">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </section>
+        </div>
+      `;
+    }
+
+    function render() {
+      if (activeTab !== 'stats') destroyCharts();
+      renderHeader();
+      renderNav();
+      if (activeTab === 'home') renderHome();
+      else if (activeTab === 'apps') renderApps();
+      else if (activeTab === 'accounts') renderAccounts();
+      else if (activeTab === 'stats') renderStats();
+      else if (activeTab === 'settlements') renderSettlements();
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function setAppFilter(cat) {
+      appFilter = cat;
+      renderApps();
+    }
+
+    function toggleMission(missionId) {
+      const log = getTodayLog();
+      const missions = getAllMissions();
+      const m = missions.find(x => x.id === missionId);
+      if (!m) return;
+      const cur = log[missionId];
+      if (cur && cur.done) {
+        log[missionId] = { ...cur, done: false };
+      } else {
+        log[missionId] = { done: true, earned: cur && cur.earned !== undefined ? cur.earned : m.expected };
+        showToast(`${m.app.name} 미션 완료! (+${formatNum(log[missionId].earned)}${m.app.unit})`);
+      }
+      saveState();
+      renderHome();
+    }
+
+    function resetTodayChecklist() {
+      const today = getTodayStr();
+      state.dailyLogs[today] = {};
+      saveState();
+      renderHome();
+      showToast('오늘의 체크리스트를 초기화했습니다.');
+    }
+
+    // Modal helpers
+    function openModal(html) {
+      document.getElementById('modal-panel').innerHTML = html;
+      const root = document.getElementById('modal-root');
+      root.classList.remove('hidden');
+      root.classList.add('flex');
+    }
+
+    function closeModal() {
+      const root = document.getElementById('modal-root');
+      root.classList.add('hidden');
+      root.classList.remove('flex');
+    }
+
+    document.getElementById('modal-root').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-root') closeModal();
+    });
+
+    // Category management modal
+    function openCategoryModal() {
+      openModal(`
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-[17px] font-bold">카테고리 관리</h3>
+            <button onclick="closeModal()" class="text-[#8B95A1] hover:text-[#191F28] text-xl leading-none">&times;</button>
+          </div>
+          <form onsubmit="submitAddCategory(event)" class="flex gap-2 mb-4">
+            <input id="new-cat-input" required maxlength="12" placeholder="새 카테고리 이름 (예: 영수증)" class="flex-1 px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+            <button type="submit" class="px-4 py-2.5 rounded-xl bg-emerald-500 text-white font-bold text-[13px] hover:bg-emerald-600 flex-shrink-0">추가</button>
+          </form>
+          <p class="text-[11.5px] font-semibold text-[#6B7684] mb-2">현재 카테고리 (${state.categories.length}개)</p>
+          <div class="space-y-2 max-h-60 overflow-y-auto">
+            ${state.categories.map(cat => {
+              const count = state.apps.filter(a => a.category === cat).length;
+              const protectedCat = cat === '기타';
+              return `
+                <div class="flex items-center justify-between bg-[#F7F8FA] rounded-xl px-3.5 py-2.5">
+                  <div class="flex items-center gap-2">
+                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md ${getCategoryBadgeClass(cat)}">${escapeHtml(cat)}</span>
+                    <span class="text-[11.5px] text-[#8B95A1]">${count}개 앱</span>
+                  </div>
+                  ${protectedCat ? `<span class="text-[11px] text-[#8B95A1]">기본</span>` : `
+                    <button onclick="deleteCategory('${escapeAttr(cat)}')" class="text-[11.5px] font-semibold text-red-500 hover:bg-red-50 px-2 py-1 rounded-lg">삭제</button>
+                  `}
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <button type="button" onclick="closeModal()" class="w-full mt-4 py-3 rounded-xl bg-[#F2F4F6] text-[#4E5968] font-semibold text-[14px]">닫기</button>
+        </div>
+      `);
+      setTimeout(() => document.getElementById('new-cat-input')?.focus(), 50);
+    }
+
+    function submitAddCategory(e) {
+      e.preventDefault();
+      const input = document.getElementById('new-cat-input');
+      const name = (input.value || '').trim();
+      if (!name) return;
+      if (name === '전체' || state.categories.includes(name)) {
+        showToast('이미 존재하는 카테고리입니다.');
+        return;
+      }
+      const etcIdx = state.categories.indexOf('기타');
+      if (etcIdx >= 0) state.categories.splice(etcIdx, 0, name);
+      else state.categories.push(name);
+      saveState();
+      renderApps();
+      openCategoryModal();
+      showToast(`'${name}' 카테고리를 추가했습니다.`);
+    }
+
+    function deleteCategory(cat) {
+      if (cat === '기타') return;
+      state.categories = state.categories.filter(c => c !== cat);
+      state.apps.forEach(a => {
+        if (a.category === cat) a.category = '기타';
+      });
+      if (appFilter === cat) appFilter = '전체';
+      saveState();
+      renderApps();
+      openCategoryModal();
+      showToast(`'${cat}' 삭제 (해당 앱은 '기타'로 이동)`);
+    }
+
+    // Account management modal
+    function openAccountModal(accountId = null) {
+      const existing = accountId ? state.accounts.find(a => a.id === accountId) : null;
+      const loginTypes = ['이메일 로그인', '카카오 로그인', '네이버 로그인', '구글 로그인', '애플 로그인', '휴대폰 로그인', '기타'];
+      const appNames = state.apps.map(a => a.name);
+
+      openModal(`
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-[17px] font-bold">${existing ? '계정 정보 수정' : '새 계정 추가'}</h3>
+            <button onclick="closeModal()" class="text-[#8B95A1] hover:text-[#191F28] text-xl leading-none">&times;</button>
+          </div>
+          <form onsubmit="submitAccount(event, '${existing ? existing.id : ''}')" class="space-y-3">
+            <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">앱 이름</label>
+              <input id="acc-app" list="acc-app-suggestions" required value="${existing ? escapeAttr(existing.appName) : ''}" placeholder="예: 캐시워크" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+              <datalist id="acc-app-suggestions">
+                ${appNames.map(n => `<option value="${escapeAttr(n)}"></option>`).join('')}
+              </datalist>
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">로그인 방식</label>
+              <select id="acc-type" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] bg-white">
+                ${loginTypes.map(t => `<option value="${t}" ${existing && existing.loginType === t ? 'selected' : ''}>${t}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">아이디 / 이메일</label>
+              <input id="acc-user" required value="${existing ? escapeAttr(existing.username) : ''}" placeholder="예: myid@email.com" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">비밀번호 (간편 로그인은 비워두기 가능)</label>
+              <input id="acc-pw" type="password" value="${existing ? escapeAttr(existing.password || '') : ''}" placeholder="비밀번호 입력" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">메모</label>
+              <input id="acc-memo" value="${existing ? escapeAttr(existing.memo || '') : ''}" placeholder="예: 출금 계좌, 2차 인증 번호 등" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 pt-2">
+              <button type="button" onclick="closeModal()" class="py-3 rounded-xl bg-[#F2F4F6] text-[#4E5968] font-semibold text-[14px]">취소</button>
+              <button type="submit" class="py-3 rounded-xl bg-emerald-500 text-white font-bold text-[14px] hover:bg-emerald-600">${existing ? '수정 저장' : '저장하기'}</button>
+            </div>
+          </form>
+        </div>
+      `);
+    }
+
+    function submitAccount(e, accountId) {
+      e.preventDefault();
+      const appName = document.getElementById('acc-app').value.trim();
+      const loginType = document.getElementById('acc-type').value;
+      const username = document.getElementById('acc-user').value.trim();
+      const password = document.getElementById('acc-pw').value;
+      const memo = document.getElementById('acc-memo').value.trim();
+
+      if (accountId) {
+        const idx = state.accounts.findIndex(a => a.id === accountId);
+        if (idx >= 0) {
+          state.accounts[idx] = { ...state.accounts[idx], appName, loginType, username, password, memo };
+          showToast(`${appName} 계정을 수정했습니다.`);
+        }
+      } else {
+        state.accounts.unshift({ id: uid('acc'), appName, loginType, username, password, memo });
+        showToast(`${appName} 계정을 추가했습니다.`);
+      }
+      saveState();
+      closeModal();
+      renderAccounts();
+    }
+
+    function deleteAccount(id) {
+      const acc = state.accounts.find(a => a.id === id);
+      if (!acc) return;
+      state.accounts = state.accounts.filter(a => a.id !== id);
+      delete revealedPasswords[id];
+      saveState();
+      renderAccounts();
+      showToast(`${acc.appName} 계정 정보를 삭제했습니다.`);
+    }
+
+    // Backup & Restore modal
+    function openBackupModal() {
+      openModal(`
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-[17px] font-bold">데이터 백업 / 복원</h3>
+            <button onclick="closeModal()" class="text-[#8B95A1] hover:text-[#191F28] text-xl leading-none">&times;</button>
+          </div>
+          <p class="text-[12.5px] text-[#6B7684] leading-relaxed mb-4">
+            브라우저 기록을 지우거나 기기를 바꿀 때를 대비해 JSON 파일로 저장하거나 불러올 수 있습니다.
+          </p>
+          <div class="space-y-2.5">
+            <button onclick="exportBackup()" class="w-full py-3 rounded-xl bg-emerald-500 text-white font-bold text-[14px] hover:bg-emerald-600 transition">
+              백업 파일(.json) 다운로드
+            </button>
+            <label class="block w-full py-3 rounded-xl bg-[#F2F4F6] text-[#191F28] font-semibold text-[14px] text-center cursor-pointer hover:bg-gray-200 transition">
+              백업 파일 불러오기
+              <input type="file" accept=".json,application/json" onchange="importBackup(event)" class="hidden" />
+            </label>
+          </div>
+          <div class="mt-4 pt-3 border-t border-[#E5E8EB]">
+            <p class="text-[11.5px] text-[#6B7684] leading-relaxed">
+              💡 <strong>휴대폰 앱처럼 쓰는 방법:</strong> 이 HTML 파일을 Netlify Drop 등에 올려 주소로 접속한 뒤, 브라우저 메뉴에서 <strong>'홈 화면에 추가'</strong>를 누르면 앱 아이콘으로 바로 실행됩니다.
+            </p>
+          </div>
+        </div>
+      `);
+    }
+
+    function exportBackup() {
+      try {
+        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `apptech_backup_${getTodayStr()}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('백업 파일을 저장했습니다.');
+      } catch (e) {
+        showToast('백업 파일 생성에 실패했습니다.');
+      }
+    }
+
+    function importBackup(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (!parsed || !Array.isArray(parsed.apps)) {
+            showToast('올바른 백업 파일이 아닙니다.');
+            return;
+          }
+          if (!Array.isArray(parsed.categories) || parsed.categories.length === 0) {
+            parsed.categories = [...DEFAULT_CATEGORIES];
+          }
+          if (!Array.isArray(parsed.accounts)) parsed.accounts = [];
+          if (!Array.isArray(parsed.settlements)) parsed.settlements = [];
+          state = parsed;
+          saveState();
+          closeModal();
+          render();
+          showToast('백업 데이터를 복원했습니다.');
+        } catch (e) {
+          showToast('파일을 읽을 수 없습니다.');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function openEarnModal(missionId) {
+      const m = getAllMissions().find(x => x.id === missionId);
+      if (!m) return;
+      const log = getTodayLog();
+      const cur = log[missionId];
+      const val = cur && cur.earned !== undefined ? cur.earned : m.expected;
+
+      openModal(`
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-[17px] font-bold">오늘 실제 획득 수익 입력</h3>
+            <button onclick="closeModal()" class="text-[#8B95A1] hover:text-[#191F28] text-xl leading-none">&times;</button>
+          </div>
+          <p class="text-[13px] text-[#6B7684] mb-3">${escapeHtml(m.app.name)} · ${escapeHtml(m.title)}</p>
+          <form onsubmit="submitEarn(event, '${missionId}')">
+            <label class="block text-[12px] font-semibold text-[#4E5968] mb-1.5">획득 ${escapeHtml(m.app.unit)}</label>
+            <input type="number" step="any" min="0" id="earn-input" value="${val}" required class="w-full px-4 py-3 rounded-xl border border-[#D1D6DB] focus:outline-none focus:ring-2 focus:ring-emerald-400 text-[16px] font-bold" />
+            <p class="text-[11px] text-[#8B95A1] mt-1.5">환산 비율: 1${escapeHtml(m.app.unit)} = ${m.app.cashRatio}원</p>
+            <div class="grid grid-cols-2 gap-2.5 mt-5">
+              <button type="button" onclick="closeModal()" class="py-3 rounded-xl bg-[#F2F4F6] text-[#4E5968] font-semibold text-[14px]">취소</button>
+              <button type="submit" class="py-3 rounded-xl bg-emerald-500 text-white font-bold text-[14px] hover:bg-emerald-600">저장 및 완료</button>
+            </div>
+          </form>
+        </div>
+      `);
+      setTimeout(() => document.getElementById('earn-input')?.focus(), 50);
+    }
+
+    function submitEarn(e, missionId) {
+      e.preventDefault();
+      const val = Math.max(0, Number(document.getElementById('earn-input').value) || 0);
+      const log = getTodayLog();
+      log[missionId] = { done: true, earned: val };
+      const m = getAllMissions().find(x => x.id === missionId);
+      saveState();
+      closeModal();
+      renderHome();
+      if (m) showToast(`${m.app.name}: ${formatNum(val)}${m.app.unit} 기록 완료`);
+    }
+
+    function openAppModal(appId = null) {
+      const existing = appId ? state.apps.find(a => a.id === appId) : null;
+      const cats = state.categories;
+      const colors = ['#10B981', '#3B82F6', '#F59E0B', '#8B5CF6', '#EC4899', '#03C75A', '#EF4444'];
+      const missionsText = existing ? (existing.missions || []).map(m => `${m.title}|${m.expected}`).join('\n') : '매일 출석체크|50';
+
+      openModal(`
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-[17px] font-bold">${existing ? '앱 정보 수정' : '새 앱테크 추가'}</h3>
+            <button onclick="closeModal()" class="text-[#8B95A1] hover:text-[#191F28] text-xl leading-none">&times;</button>
+          </div>
+          <form onsubmit="submitApp(event, '${existing ? existing.id : ''}')" class="space-y-3">
+            <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">앱 이름</label>
+              <input id="f-name" required value="${existing ? escapeAttr(existing.name) : ''}" placeholder="예: 모니모, 캐시슬라이드" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-[12px] font-semibold text-[#4E5968]">카테고리</label>
+                  <button type="button" onclick="openCategoryModal()" class="text-[11px] font-semibold text-emerald-600">+ 직접 추가</button>
+                </div>
+                <select id="f-cat" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] bg-white">
+                  ${cats.map(c => `<option value="${escapeAttr(c)}" ${existing && existing.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">포인트 단위</label>
+                <input id="f-unit" required value="${existing ? escapeAttr(existing.unit) : 'P'}" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold text-[#4E5968] mb-1">일 예상 수익</label>
+                <input id="f-exp" type="number" min="0" value="${existing ? existing.expectedDaily : 100}" class="w-full px-3 py-2.5 rounded-xl border border-[#D1D6DB] text-[13px]" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[#4E5968] mb-1">1단위=원</label>
+                <input id="f-ratio" type="number" step="0.01" min="0.01" value="${existing ? existing.cashRatio : 1}" class="w-full px-3 py-2.5 rounded-xl border border-[#D1D6DB] text-[13px]" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[#4E5968] mb-1">최소 출금</label>
+                <input id="f-min" type="number" min="1" value="${existing ? existing.minWithdraw : 5000}" class="w-full px-3 py-2.5 rounded-xl border border-[#D1D6DB] text-[13px]" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">현재 보유 포인트</label>
+              <input id="f-pts" type="number" min="0" value="${existing ? existing.currentPoints : 0}" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">일일 미션 (줄마다: 미션명|예상포인트)</label>
+              <textarea id="f-missions" rows="3" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[13px]">${escapeHtml(missionsText)}</textarea>
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">실행 메모</label>
+              <input id="f-memo" value="${existing ? escapeAttr(existing.memo || '') : ''}" placeholder="예: 오전 9시 푸시 확인" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1.5">대표 색상</label>
+              <div class="flex gap-2">
+                ${colors.map((c, idx) => `
+                  <label class="cursor-pointer">
+                    <input type="radio" name="f-color" value="${c}" class="sr-only peer" ${(existing ? existing.color === c : idx === 0) ? 'checked' : ''} />
+                    <span class="block w-7 h-7 rounded-full ring-2 ring-transparent peer-checked:ring-[#191F28] peer-checked:ring-offset-2" style="background:${c}"></span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 pt-2">
+              <button type="button" onclick="closeModal()" class="py-3 rounded-xl bg-[#F2F4F6] text-[#4E5968] font-semibold text-[14px]">취소</button>
+              <button type="submit" class="py-3 rounded-xl bg-emerald-500 text-white font-bold text-[14px] hover:bg-emerald-600">${existing ? '수정 저장' : '추가하기'}</button>
+            </div>
+          </form>
+        </div>
+      `);
+    }
+
+    function submitApp(e, appId) {
+      e.preventDefault();
+      const name = document.getElementById('f-name').value.trim();
+      const category = document.getElementById('f-cat').value;
+      const unit = document.getElementById('f-unit').value.trim() || 'P';
+      const expectedDaily = Number(document.getElementById('f-exp').value) || 0;
+      const cashRatio = Number(document.getElementById('f-ratio').value) || 1;
+      const minWithdraw = Math.max(1, Number(document.getElementById('f-min').value) || 100);
+      const currentPoints = Math.max(0, Number(document.getElementById('f-pts').value) || 0);
+      const memo = document.getElementById('f-memo').value.trim();
+      const colorEl = document.querySelector('input[name="f-color"]:checked');
+      const color = colorEl ? colorEl.value : '#10B981';
+      const rawMissions = document.getElementById('f-missions').value
+        .split('\n')
+        .map(line => line.trim())
+        .filter(Boolean)
+        .map((line, i) => {
+          const [t, p] = line.split('|');
+          return { id: appId ? `${appId}_m_${i}` : uid('m'), title: (t || '').trim(), expected: Number(p) || 0 };
+        });
+
+      if (appId) {
+        const idx = state.apps.findIndex(a => a.id === appId);
+        if (idx >= 0) {
+          state.apps[idx] = { ...state.apps[idx], name, category, unit, expectedDaily, cashRatio, minWithdraw, currentPoints, memo, color, missions: rawMissions };
+          showToast(`${name} 정보를 수정했습니다.`);
+        }
+      } else {
+        state.apps.push({ id: uid('app'), name, category, unit, expectedDaily, cashRatio, minWithdraw, currentPoints, memo, color, missions: rawMissions });
+        showToast(`${name} 앱이 추가되었습니다.`);
+      }
+
+      saveState();
+      closeModal();
+      render();
+    }
+
+    function deleteApp(appId) {
+      const app = state.apps.find(a => a.id === appId);
+      if (!app) return;
+      state.apps = state.apps.filter(a => a.id !== appId);
+      saveState();
+      render();
+      showToast(`${app.name} 앱을 삭제했습니다.`);
+    }
+
+    function openGoalModal() {
+      openModal(`
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-[17px] font-bold">월간 목표 수익 설정</h3>
+            <button onclick="closeModal()" class="text-[#8B95A1] hover:text-[#191F28] text-xl leading-none">&times;</button>
+          </div>
+          <form onsubmit="submitGoal(event)">
+            <label class="block text-[12px] font-semibold text-[#4E5968] mb-1.5">목표 금액 (원)</label>
+            <input id="goal-input" type="number" min="1000" step="1000" value="${state.monthlyGoal}" required class="w-full px-4 py-3 rounded-xl border border-[#D1D6DB] text-[16px] font-bold" />
+            <div class="grid grid-cols-2 gap-2.5 mt-5">
+              <button type="button" onclick="closeModal()" class="py-3 rounded-xl bg-[#F2F4F6] text-[#4E5968] font-semibold text-[14px]">취소</button>
+              <button type="submit" class="py-3 rounded-xl bg-emerald-500 text-white font-bold text-[14px]">저장</button>
+            </div>
+          </form>
+        </div>
+      `);
+    }
+
+    function submitGoal(e) {
+      e.preventDefault();
+      state.monthlyGoal = Math.max(1000, Number(document.getElementById('goal-input').value) || 25000);
+      saveState();
+      closeModal();
+      renderStats();
+      showToast('월간 목표 수익을 변경했습니다.');
+    }
+
+    function openSettlementModal() {
+      const today = getTodayStr();
+      openModal(`
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-[17px] font-bold">정산 / 출금 기록 추가</h3>
+            <button onclick="closeModal()" class="text-[#8B95A1] hover:text-[#191F28] text-xl leading-none">&times;</button>
+          </div>
+          <form onsubmit="submitSettlement(event)" class="space-y-3">
+            <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">날짜</label>
+              <input id="s-date" type="date" value="${today}" required class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">앱 이름</label>
+              <select id="s-app" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] bg-white">
+                ${state.apps.map(a => `<option value="${escapeAttr(a.name)}">${escapeHtml(a.name)}</option>`).join('')}
+                <option value="기타 앱">기타 앱</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">전환 금액 (원)</label>
+                <input id="s-amount" type="number" min="1" required placeholder="5000" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+              </div>
+              <div>
+                <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">정산 수단</label>
+                <select id="s-method" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] bg-white">
+                  <option value="현금화">현금화</option>
+                  <option value="네이버페이 전환">네이버페이 전환</option>
+                  <option value="기프티콘 교환">기프티콘 교환</option>
+                  <option value="포인트 결제">포인트 결제</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">메모</label>
+              <input id="s-memo" placeholder="예: 계좌 입금 완료" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 pt-2">
+              <button type="button" onclick="closeModal()" class="py-3 rounded-xl bg-[#F2F4F6] text-[#4E5968] font-semibold text-[14px]">취소</button>
+              <button type="submit" class="py-3 rounded-xl bg-emerald-500 text-white font-bold text-[14px]">기록 저장</button>
+            </div>
+          </form>
+        </div>
+      `);
+    }
+
+    function submitSettlement(e) {
+      e.preventDefault();
+      const date = document.getElementById('s-date').value;
+      const appName = document.getElementById('s-app').value;
+      const amount = Math.max(1, Number(document.getElementById('s-amount').value) || 0);
+      const method = document.getElementById('s-method').value;
+      const memo = document.getElementById('s-memo').value.trim();
+
+      state.settlements.unshift({
+        id: uid('s'),
+        date,
+        appName,
+        amount,
+        method,
+        memo
+      });
+      saveState();
+      closeModal();
+      renderSettlements();
+      showToast(`${appName} ${formatWon(amount)} 정산을 기록했습니다.`);
+    }
+
+    function deleteSettlement(id) {
+      state.settlements = state.settlements.filter(s => s.id !== id);
+      saveState();
+      renderSettlements();
+      showToast('정산 기록을 삭제했습니다.');
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function escapeAttr(str) {
+      return escapeHtml(str);
+    }
+
+    // Initial render
+    render();
+  </script>
+</body>
+</html>
