@@ -8,6 +8,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="매일 앱테크" />
   <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
   <title>매일 앱테크 - 리워드 & 계정 관리</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -114,6 +117,7 @@
   <script>
     const STORAGE_KEY = 'daily_apptech_manager_v1';
     const DEFAULT_CATEGORIES = ['만보기', '출석', '퀴즈', '쇼핑', '설문', '기타'];
+    const DEFAULT_POINT_GROUPS = ['네이버페이', 'L.POINT(엘포인트)', '현금/토스', '카카오페이', 'OK캐쉬백', 'CJ ONE', 'H.Point', '캐시워크', '기타 포인트'];
 
     function getTodayStr() {
       const d = new Date();
@@ -149,6 +153,9 @@
           id: 'app_cashwalk',
           name: '캐시워크',
           category: '만보기',
+          grade: 'A',
+          cashoutType: '준현금화',
+          pointGroup: '캐시워크',
           color: '#F59E0B',
           expectedDaily: 140,
           cashRatio: 0.71,
@@ -166,6 +173,9 @@
           id: 'app_toss',
           name: '토스 만보기',
           category: '만보기',
+          grade: 'C',
+          cashoutType: '현금화 가능',
+          pointGroup: '현금/토스',
           color: '#3B82F6',
           expectedDaily: 160,
           cashRatio: 1,
@@ -183,6 +193,9 @@
           id: 'app_bitbunny',
           name: '비트버니',
           category: '출석',
+          grade: 'C',
+          cashoutType: '준현금화',
+          pointGroup: '기타 포인트',
           color: '#10B981',
           expectedDaily: 150,
           cashRatio: 1,
@@ -200,6 +213,9 @@
           id: 'app_naverpay',
           name: '네이버페이',
           category: '쇼핑',
+          grade: 'C',
+          cashoutType: '준현금화',
+          pointGroup: '네이버페이',
           color: '#03C75A',
           expectedDaily: 85,
           cashRatio: 1,
@@ -216,6 +232,9 @@
           id: 'app_panel',
           name: '패널파워',
           category: '설문',
+          grade: 'C',
+          cashoutType: '현금화 가능',
+          pointGroup: '현금/토스',
           color: '#8B5CF6',
           expectedDaily: 300,
           cashRatio: 1,
@@ -309,6 +328,7 @@
         lastActiveDate: today,
         monthlyGoal: 25000,
         categories: [...DEFAULT_CATEGORIES],
+        pointGroups: [...DEFAULT_POINT_GROUPS],
         apps,
         dailyLogs,
         settlements,
@@ -320,6 +340,9 @@
     let state = loadState();
     let activeTab = 'home'; // home | apps | accounts | stats | settlements
     let appFilter = '전체';
+    let gradeFilter = '전체';
+    let cashoutFilter = '전체';
+    let pointGroupFilter = '전체';
     let accountSearch = '';
     let revealedPasswords = {};
     let charts = {};
@@ -336,6 +359,12 @@
         if (!parsed.categories.includes('기타')) {
           parsed.categories.push('기타');
         }
+        if (!Array.isArray(parsed.pointGroups) || parsed.pointGroups.length === 0) {
+          parsed.pointGroups = [...DEFAULT_POINT_GROUPS];
+        }
+        if (!parsed.pointGroups.includes('기타 포인트')) {
+          parsed.pointGroups.push('기타 포인트');
+        }
         if (!Array.isArray(parsed.accounts)) {
           parsed.accounts = [];
         }
@@ -345,6 +374,26 @@
         if (!Array.isArray(parsed.monthlyHistory)) {
           parsed.monthlyHistory = createDefaultData().monthlyHistory;
         }
+        parsed.apps = parsed.apps.map(a => {
+          const next = { ...a };
+          if (!next.grade || !['A', 'B', 'C', 'D'].includes(next.grade)) {
+            next.grade = String(next.name || '').includes('캐시워크') ? 'A' : 'C';
+          }
+          if (!next.cashoutType || !['현금화 가능', '준현금화', '현금화 불가능'].includes(next.cashoutType)) {
+            const n = String(next.name || '');
+            next.cashoutType = (n.includes('토스') || n.includes('패널')) ? '현금화 가능' : '준현금화';
+          }
+          if (!next.pointGroup || typeof next.pointGroup !== 'string') {
+            const n = String(next.name || '');
+            if (n.includes('네이버')) next.pointGroup = '네이버페이';
+            else if (n.includes('엘포인트') || n.toUpperCase().includes('L.POINT') || n.includes('롯데') || n.includes('라임')) next.pointGroup = 'L.POINT(엘포인트)';
+            else if (n.includes('토스') || n.includes('패널')) next.pointGroup = '현금/토스';
+            else if (n.includes('캐시워크')) next.pointGroup = '캐시워크';
+            else if (n.includes('카카오')) next.pointGroup = '카카오페이';
+            else next.pointGroup = '기타 포인트';
+          }
+          return next;
+        });
         const today = getTodayStr();
         if (parsed.lastActiveDate !== today) {
           parsed.lastActiveDate = today;
@@ -446,6 +495,100 @@
         earnedWon,
         pct: missions.length ? Math.round((doneCount / missions.length) * 100) : 0
       };
+    }
+
+    const GRADES = ['A', 'B', 'C', 'D'];
+
+    function getAppGrade(app) {
+      const g = String((app && app.grade) || '').toUpperCase();
+      return GRADES.includes(g) ? g : (String((app && app.name) || '').includes('캐시워크') ? 'A' : 'C');
+    }
+
+    function getGradeBadgeClass(grade) {
+      const map = {
+        A: 'bg-emerald-100 text-emerald-700 border border-emerald-200',
+        B: 'bg-blue-100 text-blue-700 border border-blue-200',
+        C: 'bg-amber-100 text-amber-700 border border-amber-200',
+        D: 'bg-gray-100 text-gray-600 border border-gray-200'
+      };
+      return map[grade] || map.C;
+    }
+
+    function setGradeFilter(grade) {
+      gradeFilter = grade;
+      renderApps();
+    }
+
+    function updateAppGrade(appId, newGrade) {
+      const app = state.apps.find(a => a.id === appId);
+      if (!app || !GRADES.includes(newGrade)) return;
+      app.grade = newGrade;
+      saveState();
+      render();
+      showToast(`${app.name} 등급을 ${newGrade}등급으로 변경했습니다.`);
+    }
+
+    const CASHOUT_TYPES = ['현금화 가능', '준현금화', '현금화 불가능'];
+
+    function getAppCashoutType(app) {
+      const t = String((app && app.cashoutType) || '');
+      if (CASHOUT_TYPES.includes(t)) return t;
+      const n = String((app && app.name) || '');
+      return (n.includes('토스') || n.includes('패널')) ? '현금화 가능' : '준현금화';
+    }
+
+    function getCashoutBadgeClass(type) {
+      const map = {
+        '현금화 가능': 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+        '준현금화': 'bg-blue-50 text-blue-700 border border-blue-200',
+        '현금화 불가능': 'bg-rose-50 text-rose-700 border border-rose-200'
+      };
+      return map[type] || map['준현금화'];
+    }
+
+    function setCashoutFilter(type) {
+      cashoutFilter = type;
+      renderApps();
+    }
+
+    function updateAppCashoutType(appId, newType) {
+      const app = state.apps.find(a => a.id === appId);
+      if (!app || !CASHOUT_TYPES.includes(newType)) return;
+      app.cashoutType = newType;
+      saveState();
+      render();
+      showToast(`${app.name} 현금화 상태를 '${newType}'으로 변경했습니다.`);
+    }
+
+    function getAppPointGroup(app) {
+      const p = String((app && app.pointGroup) || '').trim();
+      if (p) return p;
+      return '기타 포인트';
+    }
+
+    function getPointGroupBadgeClass(pg) {
+      if (pg === '네이버페이') return 'bg-green-50 text-green-700 border border-green-200';
+      if (pg.includes('L.POINT') || pg.includes('엘포인트')) return 'bg-sky-50 text-sky-700 border border-sky-200';
+      if (pg.includes('현금') || pg.includes('토스')) return 'bg-indigo-50 text-indigo-700 border border-indigo-200';
+      if (pg.includes('카카오')) return 'bg-yellow-50 text-yellow-800 border border-yellow-200';
+      if (pg.includes('OK캐쉬백')) return 'bg-red-50 text-red-700 border border-red-200';
+      if (pg.includes('CJ')) return 'bg-orange-50 text-orange-700 border border-orange-200';
+      if (pg.includes('H.Point')) return 'bg-teal-50 text-teal-700 border border-teal-200';
+      return 'bg-purple-50 text-purple-700 border border-purple-200';
+    }
+
+    function setPointGroupFilter(pg) {
+      pointGroupFilter = pg;
+      renderApps();
+    }
+
+    function updateAppPointGroup(appId, newPg) {
+      const app = state.apps.find(a => a.id === appId);
+      if (!app || !newPg) return;
+      app.pointGroup = newPg;
+      saveState();
+      render();
+      showToast(`${app.name} 적립 포인트를 '${newPg}'(으)로 변경했습니다.`);
     }
 
     function getCategoryBadgeClass(cat) {
@@ -622,7 +765,10 @@
                         <div class="flex items-center gap-1.5">
                           <span class="w-2 h-2 rounded-full flex-shrink-0" style="background:${app.color}"></span>
                           <span class="text-[12px] font-semibold text-[#6B7684] truncate">${escapeHtml(app.name)}</span>
+                          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md ${getGradeBadgeClass(getAppGrade(app))}">${getAppGrade(app)}등급</span>
+                          <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getCashoutBadgeClass(getAppCashoutType(app))}">${escapeHtml(getAppCashoutType(app))}</span>
                           <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getCategoryBadgeClass(app.category)}">${escapeHtml(app.category)}</span>
+                          <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getPointGroupBadgeClass(getAppPointGroup(app))}">${escapeHtml(getAppPointGroup(app))}</span>
                         </div>
                         <p class="text-[14px] font-semibold mt-0.5 truncate ${done ? 'line-through text-[#8B95A1]' : 'text-[#191F28]'}">${escapeHtml(title)}</p>
                         <p class="text-[11px] font-medium mt-0.5 ${done ? 'text-emerald-600' : 'text-[#8B95A1]'}">
@@ -668,33 +814,99 @@
     function renderApps() {
       const categories = ['전체', ...state.categories];
       if (!categories.includes(appFilter)) appFilter = '전체';
-      const filtered = appFilter === '전체' ? state.apps : state.apps.filter(a => a.category === appFilter);
+      const pointGroups = ['전체', ...state.pointGroups];
+      if (!pointGroups.includes(pointGroupFilter)) pointGroupFilter = '전체';
+      const gradeOrder = { A: 0, B: 1, C: 2, D: 3 };
+      const filtered = state.apps
+        .filter(a =>
+          (appFilter === '전체' || a.category === appFilter) &&
+          (pointGroupFilter === '전체' || getAppPointGroup(a) === pointGroupFilter) &&
+          (gradeFilter === '전체' || getAppGrade(a) === gradeFilter) &&
+          (cashoutFilter === '전체' || getAppCashoutType(a) === cashoutFilter)
+        )
+        .slice()
+        .sort((a, b) => (gradeOrder[getAppGrade(a)] ?? 9) - (gradeOrder[getAppGrade(b)] ?? 9));
+      const isFiltered = appFilter !== '전체' || pointGroupFilter !== '전체' || gradeFilter !== '전체' || cashoutFilter !== '전체';
+      const filteredWon = filtered.reduce((sum, a) => sum + Math.round((Number(a.currentPoints) || 0) * (Number(a.cashRatio) || 1)), 0);
 
       const main = document.getElementById('main-content');
       main.innerHTML = `
         <div class="space-y-3.5 fade-in">
-          <!-- Category Chips + Custom Manage Button -->
-          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          <!-- Category Chips (성격) + Custom Manage Button -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <span class="text-[11px] font-semibold text-[#8B95A1] flex-shrink-0 mr-0.5">성격</span>
             ${categories.map(cat => `
               <button onclick="setAppFilter('${escapeAttr(cat)}')" class="px-3.5 py-1.5 rounded-full text-[12px] font-semibold flex-shrink-0 transition ${appFilter === cat ? 'bg-[#191F28] text-white' : 'bg-white text-[#6B7684] border border-[#E5E8EB] hover:bg-gray-50'}">
                 ${escapeHtml(cat)}
               </button>
             `).join('')}
             <button onclick="openCategoryModal()" class="px-3 py-1.5 rounded-full text-[12px] font-semibold flex-shrink-0 bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">
-              + 카테고리
+              + 성격
             </button>
+          </div>
+
+          <!-- Point Group Chips (적립 포인트 종류) -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <span class="text-[11px] font-semibold text-[#8B95A1] flex-shrink-0 mr-0.5">포인트</span>
+            ${pointGroups.map(pg => {
+              const count = pg === '전체' ? state.apps.length : state.apps.filter(a => getAppPointGroup(a) === pg).length;
+              const active = pointGroupFilter === pg;
+              return `
+                <button onclick="setPointGroupFilter('${escapeAttr(pg)}')" class="px-3 py-1 rounded-full text-[11px] font-bold flex-shrink-0 transition ${active ? 'bg-purple-600 text-white' : 'bg-white text-[#6B7684] border border-[#E5E8EB] hover:bg-gray-50'}">
+                  ${escapeHtml(pg)} <span class="opacity-75 font-semibold">${count}</span>
+                </button>
+              `;
+            }).join('')}
+            <button onclick="openPointGroupModal()" class="px-2.5 py-1 rounded-full text-[11px] font-semibold flex-shrink-0 bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 transition">
+              + 포인트
+            </button>
+          </div>
+
+          <!-- Grade Filter Chips -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <span class="text-[11px] font-semibold text-[#8B95A1] flex-shrink-0 mr-0.5">등급</span>
+            ${['전체', ...GRADES].map(g => {
+              const label = g === '전체' ? '전체' : `${g}등급`;
+              const count = g === '전체' ? state.apps.length : state.apps.filter(a => getAppGrade(a) === g).length;
+              const active = gradeFilter === g;
+              return `
+                <button onclick="setGradeFilter('${g}')" class="px-2.5 py-1 rounded-full text-[11px] font-bold flex-shrink-0 transition ${active ? 'bg-emerald-600 text-white' : 'bg-white text-[#6B7684] border border-[#E5E8EB] hover:bg-gray-50'}">
+                  ${label} <span class="opacity-75 font-semibold">${count}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- Cashout Type Filter Chips -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <span class="text-[11px] font-semibold text-[#8B95A1] flex-shrink-0 mr-0.5">현금화</span>
+            ${['전체', ...CASHOUT_TYPES].map(t => {
+              const count = t === '전체' ? state.apps.length : state.apps.filter(a => getAppCashoutType(a) === t).length;
+              const active = cashoutFilter === t;
+              return `
+                <button onclick="setCashoutFilter('${escapeAttr(t)}')" class="px-2.5 py-1 rounded-full text-[11px] font-bold flex-shrink-0 transition ${active ? 'bg-blue-600 text-white' : 'bg-white text-[#6B7684] border border-[#E5E8EB] hover:bg-gray-50'}">
+                  ${escapeHtml(t)} <span class="opacity-75 font-semibold">${count}</span>
+                </button>
+              `;
+            }).join('')}
           </div>
 
           <!-- Summary Strip -->
           <div class="card px-4 py-3 flex items-center justify-between bg-emerald-50/70 border-emerald-100">
-            <span class="text-[12px] font-semibold text-emerald-800">보유 리워드 현금 환산 합계</span>
-            <span class="text-[15px] font-bold text-emerald-700">${formatWon(getTotalHoldingsWon())}</span>
+            <div>
+              <span class="text-[12px] font-semibold text-emerald-800">${isFiltered ? `선택 조건 합계 (${filtered.length}개 앱)` : '보유 리워드 현금 환산 합계'}</span>
+              ${isFiltered && pointGroupFilter !== '전체' ? `<p class="text-[10.5px] text-emerald-700/80 mt-0.5">포인트 그룹: <strong>${escapeHtml(pointGroupFilter)}</strong></p>` : ''}
+            </div>
+            <div class="text-right">
+              <span class="text-[15px] font-bold text-emerald-700">${formatWon(isFiltered ? filteredWon : getTotalHoldingsWon())}</span>
+              ${isFiltered ? `<p class="text-[10px] text-emerald-700/70">전체 ${formatWon(getTotalHoldingsWon())}</p>` : ''}
+            </div>
           </div>
 
           <!-- App Cards -->
           <div class="space-y-3">
             ${filtered.length === 0 ? `
-              <div class="card p-8 text-center text-[13px] text-[#8B95A1]">해당 카테고리의 앱이 없습니다.</div>
+              <div class="card p-8 text-center text-[13px] text-[#8B95A1]">조건에 맞는 앱이 없습니다.</div>
             ` : filtered.map(app => {
               const cashVal = Math.round((Number(app.currentPoints) || 0) * (Number(app.cashRatio) || 1));
               const minW = Math.max(1, Number(app.minWithdraw) || 1);
@@ -713,9 +925,20 @@
                           <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getCategoryBadgeClass(app.category)}">${escapeHtml(app.category)}</span>
                         </div>
                         <p class="text-[11px] text-[#6B7684] mt-0.5">일 예상 ${formatNum(app.expectedDaily)}${escapeHtml(app.unit)} · 1${escapeHtml(app.unit)} = ${app.cashRatio}원</p>
+                        <div class="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                          <select aria-label="${escapeAttr(app.name)} 현금화 여부 선택" onchange="updateAppCashoutType('${app.id}', this.value)" class="text-[10.5px] font-bold rounded-lg px-2 py-0.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-400 ${getCashoutBadgeClass(getAppCashoutType(app))}">
+                            ${CASHOUT_TYPES.map(t => `<option value="${escapeAttr(t)}" class="bg-white text-[#191F28]" ${getAppCashoutType(app) === t ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
+                          </select>
+                          <select aria-label="${escapeAttr(app.name)} 적립 포인트 선택" onchange="updateAppPointGroup('${app.id}', this.value)" class="text-[10.5px] font-bold rounded-lg px-2 py-0.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-purple-400 ${getPointGroupBadgeClass(getAppPointGroup(app))}">
+                            ${state.pointGroups.map(pg => `<option value="${escapeAttr(pg)}" class="bg-white text-[#191F28]" ${getAppPointGroup(app) === pg ? 'selected' : ''}>${escapeHtml(pg)}</option>`).join('')}
+                          </select>
+                        </div>
                       </div>
                     </div>
                     <div class="flex items-center gap-1 flex-shrink-0">
+                      <select aria-label="${escapeAttr(app.name)} 등급 선택" onchange="updateAppGrade('${app.id}', this.value)" class="text-[11px] font-bold rounded-lg px-2 py-1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400 ${getGradeBadgeClass(getAppGrade(app))}">
+                        ${GRADES.map(g => `<option value="${g}" class="bg-white text-[#191F28]" ${getAppGrade(app) === g ? 'selected' : ''}>${g}등급</option>`).join('')}
+                      </select>
                       <button onclick="openAppModal('${app.id}')" class="p-1.5 rounded-lg text-[#8B95A1] hover:bg-gray-100 hover:text-[#191F28]" title="수정">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
                       </button>
@@ -1212,6 +1435,75 @@
       showToast(`'${cat}' 삭제 (해당 앱은 '기타'로 이동)`);
     }
 
+    // Point Group management modal
+    function openPointGroupModal() {
+      openModal(`
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-[17px] font-bold">적립 포인트 종류 관리</h3>
+            <button onclick="closeModal()" class="text-[#8B95A1] hover:text-[#191F28] text-xl leading-none">&times;</button>
+          </div>
+          <p class="text-[12px] text-[#6B7684] mb-3">서로 다른 앱이라도 같은 포인트를 모으면 하나로 묶어서 볼 수 있어요. (예: L.POINT, 네이버페이)</p>
+          <form onsubmit="submitAddPointGroup(event)" class="flex gap-2 mb-4">
+            <input id="new-pg-input" required maxlength="16" placeholder="새 포인트 이름 (예: 해피포인트)" class="flex-1 px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] focus:outline-none focus:ring-2 focus:ring-purple-400" />
+            <button type="submit" class="px-4 py-2.5 rounded-xl bg-purple-600 text-white font-bold text-[13px] hover:bg-purple-700 flex-shrink-0">추가</button>
+          </form>
+          <p class="text-[11.5px] font-semibold text-[#6B7684] mb-2">현재 포인트 종류 (${state.pointGroups.length}개)</p>
+          <div class="space-y-2 max-h-60 overflow-y-auto">
+            ${state.pointGroups.map(pg => {
+              const appsInGroup = state.apps.filter(a => getAppPointGroup(a) === pg);
+              const groupWon = appsInGroup.reduce((sum, a) => sum + Math.round((Number(a.currentPoints) || 0) * (Number(a.cashRatio) || 1)), 0);
+              const protectedPg = pg === '기타 포인트';
+              return `
+                <div class="flex items-center justify-between bg-[#F7F8FA] rounded-xl px-3.5 py-2.5">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md truncate ${getPointGroupBadgeClass(pg)}">${escapeHtml(pg)}</span>
+                    <span class="text-[11px] text-[#8B95A1] flex-shrink-0">${appsInGroup.length}개 · ${formatWon(groupWon)}</span>
+                  </div>
+                  ${protectedPg ? `<span class="text-[11px] text-[#8B95A1]">기본</span>` : `
+                    <button onclick="deletePointGroup('${escapeAttr(pg)}')" class="text-[11.5px] font-semibold text-red-500 hover:bg-red-50 px-2 py-1 rounded-lg flex-shrink-0">삭제</button>
+                  `}
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <button type="button" onclick="closeModal()" class="w-full mt-4 py-3 rounded-xl bg-[#F2F4F6] text-[#4E5968] font-semibold text-[14px]">닫기</button>
+        </div>
+      `);
+      setTimeout(() => document.getElementById('new-pg-input')?.focus(), 50);
+    }
+
+    function submitAddPointGroup(e) {
+      e.preventDefault();
+      const input = document.getElementById('new-pg-input');
+      const name = (input.value || '').trim();
+      if (!name) return;
+      if (name === '전체' || state.pointGroups.includes(name)) {
+        showToast('이미 존재하는 포인트 종류입니다.');
+        return;
+      }
+      const etcIdx = state.pointGroups.indexOf('기타 포인트');
+      if (etcIdx >= 0) state.pointGroups.splice(etcIdx, 0, name);
+      else state.pointGroups.push(name);
+      saveState();
+      renderApps();
+      openPointGroupModal();
+      showToast(`'${name}' 포인트 종류를 추가했습니다.`);
+    }
+
+    function deletePointGroup(pg) {
+      if (pg === '기타 포인트') return;
+      state.pointGroups = state.pointGroups.filter(p => p !== pg);
+      state.apps.forEach(a => {
+        if (a.pointGroup === pg) a.pointGroup = '기타 포인트';
+      });
+      if (pointGroupFilter === pg) pointGroupFilter = '전체';
+      saveState();
+      renderApps();
+      openPointGroupModal();
+      showToast(`'${pg}' 삭제 (해당 앱은 '기타 포인트'로 이동)`);
+    }
+
     // Account management modal
     function openAccountModal(accountId = null) {
       const existing = accountId ? state.accounts.find(a => a.id === accountId) : null;
@@ -1426,7 +1718,7 @@
             <div class="grid grid-cols-2 gap-2.5">
               <div>
                 <div class="flex items-center justify-between mb-1">
-                  <label class="block text-[12px] font-semibold text-[#4E5968]">카테고리</label>
+                  <label class="block text-[12px] font-semibold text-[#4E5968]">성격(카테고리)</label>
                   <button type="button" onclick="openCategoryModal()" class="text-[11px] font-semibold text-emerald-600">+ 직접 추가</button>
                 </div>
                 <select id="f-cat" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] bg-white">
@@ -1452,9 +1744,34 @@
                 <input id="f-min" type="number" min="1" value="${existing ? existing.minWithdraw : 5000}" class="w-full px-3 py-2.5 rounded-xl border border-[#D1D6DB] text-[13px]" />
               </div>
             </div>
-            <div>
-              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">현재 보유 포인트</label>
-              <input id="f-pts" type="number" min="0" value="${existing ? existing.currentPoints : 0}" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">현재 보유 포인트</label>
+                <input id="f-pts" type="number" min="0" value="${existing ? existing.currentPoints : 0}" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+              </div>
+              <div>
+                <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">등급</label>
+                <select id="f-grade" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] bg-white font-semibold">
+                  ${GRADES.map(g => `<option value="${g}" ${(existing ? getAppGrade(existing) === g : g === 'C') ? 'selected' : ''}>${g}등급</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-[12px] font-semibold text-[#4E5968]">적립 포인트</label>
+                  <button type="button" onclick="openPointGroupModal()" class="text-[11px] font-semibold text-purple-600">+ 추가</button>
+                </div>
+                <select id="f-pointgroup" class="w-full px-3 py-2.5 rounded-xl border border-[#D1D6DB] text-[13px] bg-white font-semibold">
+                  ${state.pointGroups.map(pg => `<option value="${escapeAttr(pg)}" ${(existing ? getAppPointGroup(existing) === pg : pg === '기타 포인트') ? 'selected' : ''}>${escapeHtml(pg)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">현금화 여부</label>
+                <select id="f-cashout" class="w-full px-3 py-2.5 rounded-xl border border-[#D1D6DB] text-[13px] bg-white font-semibold">
+                  ${CASHOUT_TYPES.map(t => `<option value="${escapeAttr(t)}" ${(existing ? getAppCashoutType(existing) === t : t === '준현금화') ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
+                </select>
+              </div>
             </div>
             <div>
               <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">일일 미션 (줄마다: 미션명|예상포인트)</label>
@@ -1493,6 +1810,12 @@
       const cashRatio = Number(document.getElementById('f-ratio').value) || 1;
       const minWithdraw = Math.max(1, Number(document.getElementById('f-min').value) || 100);
       const currentPoints = Math.max(0, Number(document.getElementById('f-pts').value) || 0);
+      const gradeEl = document.getElementById('f-grade');
+      const grade = (gradeEl && GRADES.includes(gradeEl.value)) ? gradeEl.value : 'C';
+      const cashoutEl = document.getElementById('f-cashout');
+      const cashoutType = (cashoutEl && CASHOUT_TYPES.includes(cashoutEl.value)) ? cashoutEl.value : '준현금화';
+      const pgEl = document.getElementById('f-pointgroup');
+      const pointGroup = (pgEl && pgEl.value) ? pgEl.value : '기타 포인트';
       const memo = document.getElementById('f-memo').value.trim();
       const colorEl = document.querySelector('input[name="f-color"]:checked');
       const color = colorEl ? colorEl.value : '#10B981';
@@ -1508,11 +1831,11 @@
       if (appId) {
         const idx = state.apps.findIndex(a => a.id === appId);
         if (idx >= 0) {
-          state.apps[idx] = { ...state.apps[idx], name, category, unit, expectedDaily, cashRatio, minWithdraw, currentPoints, memo, color, missions: rawMissions };
+          state.apps[idx] = { ...state.apps[idx], name, category, grade, cashoutType, pointGroup, unit, expectedDaily, cashRatio, minWithdraw, currentPoints, memo, color, missions: rawMissions };
           showToast(`${name} 정보를 수정했습니다.`);
         }
       } else {
-        state.apps.push({ id: uid('app'), name, category, unit, expectedDaily, cashRatio, minWithdraw, currentPoints, memo, color, missions: rawMissions });
+        state.apps.push({ id: uid('app'), name, category, grade, cashoutType, pointGroup, unit, expectedDaily, cashRatio, minWithdraw, currentPoints, memo, color, missions: rawMissions });
         showToast(`${name} 앱이 추가되었습니다.`);
       }
 
