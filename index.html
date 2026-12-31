@@ -70,6 +70,17 @@
       from { opacity: 0; transform: translateY(6px); }
       to { opacity: 1; transform: translateY(0); }
     }
+  
+    @keyframes voicePulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+      50% { box-shadow: 0 0 0 7px rgba(239, 68, 68, 0); }
+    }
+    .voice-listening {
+      background-color: #FEF2F2 !important;
+      color: #DC2626 !important;
+      border-color: #FCA5A5 !important;
+      animation: voicePulse 1.2s ease-in-out infinite;
+    }
   </style>
 </head>
 <body>
@@ -374,9 +385,15 @@
         if (!Array.isArray(parsed.monthlyHistory)) {
           parsed.monthlyHistory = createDefaultData().monthlyHistory;
         }
+        if (!Array.isArray(parsed.keyChecks)) {
+          parsed.keyChecks = [];
+        }
+        if (!parsed.todayCheckDone || typeof parsed.todayCheckDone !== 'object') {
+          parsed.todayCheckDone = {};
+        }
         parsed.apps = parsed.apps.map(a => {
           const next = { ...a };
-          if (!next.grade || !['A', 'B', 'C', 'D'].includes(next.grade)) {
+          if (!next.grade || !['S', 'A', 'B', 'C', 'D'].includes(next.grade)) {
             next.grade = String(next.name || '').includes('캐시워크') ? 'A' : 'C';
           }
           if (!next.cashoutType || !['현금화 가능', '준현금화', '현금화 불가능'].includes(next.cashoutType)) {
@@ -400,6 +417,7 @@
           if (!parsed.dailyLogs) parsed.dailyLogs = {};
           if (!parsed.dailyLogs[today]) parsed.dailyLogs[today] = {};
         }
+        parsed.apps = parsed.apps.map(a => ({ ...a, todayTodo: typeof a.todayTodo === 'string' ? a.todayTodo : '' }));
         return parsed;
       } catch (e) {
         return createDefaultData();
@@ -497,7 +515,7 @@
       };
     }
 
-    const GRADES = ['A', 'B', 'C', 'D'];
+    const GRADES = ['S', 'A', 'B', 'C', 'D'];
 
     function getAppGrade(app) {
       const g = String((app && app.grade) || '').toUpperCase();
@@ -506,6 +524,7 @@
 
     function getGradeBadgeClass(grade) {
       const map = {
+        S: 'bg-rose-100 text-rose-700 border border-rose-200',
         A: 'bg-emerald-100 text-emerald-700 border border-emerald-200',
         B: 'bg-blue-100 text-blue-700 border border-blue-200',
         C: 'bg-amber-100 text-amber-700 border border-amber-200',
@@ -700,100 +719,230 @@
       }
     }
 
+    // Key Checks & Daily Must-Do helpers
+    function getTodayTodoDoneMap() {
+      const k = getTodayStr();
+      if (!state.todayCheckDone || typeof state.todayCheckDone !== 'object') state.todayCheckDone = {};
+      if (!state.todayCheckDone[k] || typeof state.todayCheckDone[k] !== 'object') state.todayCheckDone[k] = {};
+      return state.todayCheckDone[k];
+    }
+
+    function isKeyCheckDone(id) {
+      return !!getTodayTodoDoneMap()[id];
+    }
+
+    function toggleKeyCheckDone(id) {
+      const map = getTodayTodoDoneMap();
+      map[id] = !map[id];
+      saveState();
+      render();
+    }
+
+    function addKeyCheck(e) {
+      if (e) e.preventDefault();
+      const input = document.getElementById('home-check-input');
+      if (!input) return;
+      const text = input.value.trim();
+      if (!text) return;
+      if (!Array.isArray(state.keyChecks)) state.keyChecks = [];
+      state.keyChecks.push({ id: uid('kc'), text });
+      input.value = '';
+      saveState();
+      renderHome();
+      showToast('오늘 할일을 추가했어요.');
+    }
+
+    function deleteKeyCheck(id) {
+      state.keyChecks = (state.keyChecks || []).filter(k => k.id !== id);
+      const map = getTodayTodoDoneMap();
+      delete map[id];
+      saveState();
+      renderHome();
+    }
+
+    function openAppTodoModal(appId) {
+      const app = state.apps.find(a => a.id === appId);
+      if (!app) return;
+      const micSvgSmall = `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z"/></svg>`;
+      openModal(`
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-[16px] font-bold">${escapeHtml(app.name)} · 오늘 꼭 할일</h3>
+            <button onclick="closeModal()" class="text-[#8B95A1] hover:text-[#191F28] text-xl leading-none">&times;</button>
+          </div>
+          <p class="text-[12px] text-[#6B7684] mb-3">이 앱에서 매일 꼭 확인해야 할 핵심 체크사항을 적어 두세요. 홈 화면에도 함께 표시됩니다.</p>
+          <form onsubmit="submitAppTodo(event, '${app.id}')" class="space-y-3">
+            <div class="flex gap-2">
+              <input id="quick-todo-input" value="${escapeAttr(app.todayTodo || '')}" placeholder="예: 10,000보 보물상자, 출석체크" class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+              <button type="button" id="btn-mic-quick-todo" onclick="startVoiceForField('quick-todo-input', 'btn-mic-quick-todo', 'replace')" aria-label="음성 입력" class="px-3 py-2.5 rounded-xl border border-[#D1D6DB] bg-white text-[#4E5968] hover:bg-emerald-50 hover:text-emerald-600 flex items-center justify-center flex-shrink-0 transition">${micSvgSmall}</button>
+            </div>
+            <div class="flex gap-2">
+              ${app.todayTodo ? `<button type="button" onclick="clearAppTodo('${app.id}')" class="px-4 py-2.5 rounded-xl bg-gray-100 text-[#6B7684] font-semibold text-[13px]">비우기</button>` : ''}
+              <button type="submit" class="flex-1 py-2.5 rounded-xl bg-emerald-500 text-white font-bold text-[14px] hover:bg-emerald-600">저장</button>
+            </div>
+          </form>
+        </div>
+      `);
+      setTimeout(() => { const el = document.getElementById('quick-todo-input'); if (el) el.focus(); }, 60);
+    }
+
+    function submitAppTodo(e, appId) {
+      e.preventDefault();
+      const app = state.apps.find(a => a.id === appId);
+      if (!app) return;
+      app.todayTodo = (document.getElementById('quick-todo-input').value || '').trim();
+      saveState();
+      closeModal();
+      render();
+      showToast(app.todayTodo ? '오늘 할일을 저장했어요.' : '오늘 할일을 비웠어요.');
+    }
+
+    function clearAppTodo(appId) {
+      const app = state.apps.find(a => a.id === appId);
+      if (!app) return;
+      app.todayTodo = '';
+      saveState();
+      closeModal();
+      render();
+      showToast('오늘 할일을 비웠어요.');
+    }
+
     function renderHome() {
-      const summary = getTodaySummary();
-      const missions = getAllMissions();
-      const log = getTodayLog();
+      const gradeOrder = { S: 0, A: 1, B: 2, C: 3, D: 4 };
+      const sortedApps = state.apps
+        .slice()
+        .sort((a, b) => (gradeOrder[getAppGrade(a)] ?? 9) - (gradeOrder[getAppGrade(b)] ?? 9));
+      const topApps = sortedApps.filter(a => ['S', 'A'].includes(getAppGrade(a)));
+      const mainApps = topApps.length > 0 ? topApps : sortedApps;
+      const showingTopOnly = topApps.length > 0;
+
+      const customChecks = Array.isArray(state.keyChecks) ? state.keyChecks : [];
+      const appTodos = sortedApps.filter(a => (a.todayTodo || '').trim().length > 0);
+      const totalChecks = customChecks.length + appTodos.length;
+      const doneChecks =
+        customChecks.filter(c => isKeyCheckDone(c.id)).length +
+        appTodos.filter(a => isKeyCheckDone('app_' + a.id)).length;
+      const micSvgSmall = `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z"/></svg>`;
 
       const main = document.getElementById('main-content');
       main.innerHTML = `
         <div class="space-y-4 fade-in">
-          <!-- Hero Progress Card -->
+          <!-- Simple Total Summary Card -->
           <section class="card p-5 bg-gradient-to-br from-emerald-500 to-teal-600 text-white border-0 shadow-md shadow-emerald-200/60">
             <div class="flex items-start justify-between">
               <div>
-                <p class="text-[12px] font-medium text-emerald-100">오늘 모은 수익 (현금 환산)</p>
-                <p class="text-[30px] font-extrabold tracking-tight mt-0.5 leading-tight">${formatWon(summary.earnedWon)}</p>
+                <p class="text-[12px] font-medium text-emerald-100">총 보유 포인트 가치</p>
+                <p class="text-[30px] font-extrabold tracking-tight mt-0.5 leading-tight">${formatWon(getTotalHoldingsWon())}</p>
               </div>
               <div class="text-right">
                 <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-white/20 text-[12px] font-bold">
-                  ${summary.doneCount} / ${summary.totalCount} 완료
+                  전체 ${state.apps.length}개
                 </span>
-                <p class="text-[11px] text-emerald-100 mt-1.5">예상 ${formatWon(summary.expectedTotal)}</p>
               </div>
             </div>
-            <div class="mt-4">
-              <div class="w-full h-2.5 bg-white/25 rounded-full overflow-hidden">
-                <div class="h-full bg-white rounded-full transition-all duration-300" style="width:${summary.pct}%"></div>
-              </div>
-              <div class="flex justify-between text-[11px] text-emerald-50 mt-1.5 font-medium">
-                <span>오늘의 진행률 ${summary.pct}%</span>
-                <span>${summary.doneCount === summary.totalCount && summary.totalCount > 0 ? '오늘 루틴 모두 완료! 🎉' : `${summary.totalCount - summary.doneCount}개 남음`}</span>
-              </div>
+            <div class="flex items-center justify-between text-[12px] text-emerald-50 mt-4 pt-3 border-t border-white/15 font-medium">
+              <span>주요 앱 ${mainApps.length}개</span>
+              <span>누적 정산 ${formatWon(getTotalSettledWon())}</span>
             </div>
           </section>
 
-          <!-- Checklist Section -->
-          <section>
-            <div class="flex items-center justify-between px-1 mb-2.5">
-              <h2 class="text-[15px] font-bold text-[#191F28]">일일 미션 체크리스트</h2>
-              <span class="text-[12px] text-[#6B7684] font-medium">항목을 탭해 완료</span>
+          <!-- Key Checks & Today's Must-Do -->
+          <section class="card p-4">
+            <div class="flex items-center justify-between mb-2.5">
+              <div class="flex items-center gap-2">
+                <h2 class="text-[14.5px] font-bold text-[#191F28]">주요 체크 · 오늘 꼭 할일</h2>
+              </div>
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${totalChecks > 0 && doneChecks === totalChecks ? 'bg-emerald-100 text-emerald-700' : 'bg-[#F2F4F6] text-[#6B7684]'}">
+                ${doneChecks} / ${totalChecks}
+              </span>
             </div>
 
-            ${missions.length === 0 ? `
-              <div class="card p-8 text-center">
-                <p class="text-[14px] font-semibold text-[#4E5968]">등록된 미션이 없습니다</p>
-                <p class="text-[12px] text-[#8B95A1] mt-1">앱 목록에서 앱과 일일 미션을 추가해 보세요.</p>
-                <button onclick="switchTab('apps')" class="mt-3 text-[13px] font-semibold text-emerald-600 bg-emerald-50 px-4 py-2 rounded-xl">앱 목록으로 이동</button>
-              </div>
-            ` : `
-              <div class="space-y-2.5">
-                ${missions.map(({ id, title, expected, app }) => {
-                  const entry = log[id] || { done: false, earned: expected };
-                  const done = !!entry.done;
-                  const earnedPts = entry.earned !== undefined ? entry.earned : expected;
-                  const wonVal = Math.round((Number(earnedPts) || 0) * (Number(app.cashRatio) || 1));
+            ${totalChecks > 0 ? `
+              <div class="space-y-1.5 mb-3">
+                ${customChecks.map(item => {
+                  const done = isKeyCheckDone(item.id);
                   return `
-                    <div class="card p-3.5 flex items-center gap-3 transition-all ${done ? 'bg-[#FBFDFC]' : ''}">
-                      <button onclick="toggleMission('${id}')" aria-label="완료 체크" class="w-7 h-7 rounded-full flex-shrink-0 flex items-center justify-center border-2 transition-all active:scale-90 ${done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-[#D1D6DB] bg-white text-transparent hover:border-emerald-400'}">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
-                        </svg>
+                    <div class="flex items-center gap-2.5 py-1.5 px-2 rounded-xl bg-[#F7F8FA]">
+                      <button type="button" onclick="toggleKeyCheckDone('${item.id}')" aria-label="체크" class="w-5 h-5 rounded-full flex-shrink-0 flex items-center justify-center border-2 transition ${done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-[#CBD5E1] bg-white text-transparent'}">
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                       </button>
-
-                      <div class="flex-1 min-w-0 cursor-pointer" onclick="toggleMission('${id}')">
-                        <div class="flex items-center gap-1.5 min-w-0">
-                          <span class="w-2 h-2 rounded-full flex-shrink-0" style="background:${app.color}"></span>
-                          <span class="text-[12px] font-semibold text-[#6B7684] truncate">${escapeHtml(app.name)}</span>
-                        </div>
-                        <p class="text-[14px] font-semibold mt-0.5 truncate ${done ? 'line-through text-[#8B95A1]' : 'text-[#191F28]'}">${escapeHtml(title)}</p>
-                        <p class="text-[11px] font-medium mt-0.5 ${done ? 'text-emerald-600' : 'text-[#8B95A1]'}">
-                          ${done ? `획득 ${formatNum(earnedPts)}${escapeHtml(app.unit)} (약 ${formatWon(wonVal)})` : `예상 +${formatNum(expected)}${escapeHtml(app.unit)}`}
-                        </p>
+                      <span onclick="toggleKeyCheckDone('${item.id}')" class="flex-1 min-w-0 text-[13px] font-medium cursor-pointer truncate ${done ? 'line-through text-[#8B95A1]' : 'text-[#191F28]'}">${escapeHtml(item.text)}</span>
+                      <button type="button" onclick="deleteKeyCheck('${item.id}')" aria-label="삭제" class="text-[#8B95A1] hover:text-red-500 text-[15px] leading-none px-1 flex-shrink-0">&times;</button>
+                    </div>
+                  `;
+                }).join('')}
+                ${appTodos.map(app => {
+                  const done = isKeyCheckDone('app_' + app.id);
+                  return `
+                    <div class="flex items-center gap-2.5 py-1.5 px-2 rounded-xl bg-[#F7F8FA]">
+                      <button type="button" onclick="toggleKeyCheckDone('app_${app.id}')" aria-label="체크" class="w-5 h-5 rounded-full flex-shrink-0 flex items-center justify-center border-2 transition ${done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-[#CBD5E1] bg-white text-transparent'}">
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                      </button>
+                      <div onclick="toggleKeyCheckDone('app_${app.id}')" class="flex-1 min-w-0 cursor-pointer flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full flex-shrink-0" style="background:${app.color}"></span>
+                        <span class="text-[12px] font-bold text-[#4E5968] flex-shrink-0">${escapeHtml(app.name)}</span>
+                        <span class="text-[12.5px] truncate ${done ? 'line-through text-[#8B95A1]' : 'text-[#191F28]'}">${escapeHtml(app.todayTodo)}</span>
                       </div>
-
-                      <button onclick="openEarnModal('${id}')" class="flex-shrink-0 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border transition active:scale-95 ${done ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-[#F2F4F6] text-[#4E5968] border-transparent hover:bg-gray-200'}">
-                        ${done ? '수정' : '수익 입력'}
-                      </button>
+                      <button type="button" onclick="openAppTodoModal('${app.id}')" class="text-[11px] font-semibold text-[#6B7684] hover:text-emerald-600 flex-shrink-0 px-1">수정</button>
                     </div>
                   `;
                 }).join('')}
               </div>
+            ` : `
+              <p class="text-[12px] text-[#8B95A1] mb-2.5">오늘 꼭 챙길 항목을 추가하거나 각 앱에 입력하면 여기에 모여요.</p>
             `}
+
+            <form onsubmit="addKeyCheck(event)" class="flex gap-1.5">
+              <input id="home-check-input" placeholder="오늘 꼭 할일 추가" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#E5E8EB] bg-[#F9FAFB] text-[13px] focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:bg-white" />
+              <button type="button" id="btn-mic-home-check" onclick="startVoiceForField('home-check-input', 'btn-mic-home-check', 'replace')" aria-label="음성 입력" class="px-2.5 py-2 rounded-xl border border-[#E5E8EB] bg-white text-[#4E5968] hover:bg-emerald-50 hover:text-emerald-600 flex items-center justify-center flex-shrink-0 transition">${micSvgSmall}</button>
+              <button type="submit" class="px-3 py-2 rounded-xl bg-emerald-500 text-white text-[12.5px] font-bold hover:bg-emerald-600 flex-shrink-0">추가</button>
+            </form>
           </section>
 
-          <!-- Quick Snapshot -->
-          <section class="grid grid-cols-2 gap-3 pt-1">
-            <div class="card p-4">
-              <p class="text-[11px] font-medium text-[#6B7684]">총 보유 포인트 가치</p>
-              <p class="text-[18px] font-bold text-[#191F28] mt-1">${formatWon(getTotalHoldingsWon())}</p>
-              <p class="text-[11px] text-emerald-600 font-medium mt-1">${state.apps.length}개 앱 관리 중</p>
+          <!-- Simple Main Apps Section -->
+          <section>
+            <div class="flex items-center justify-between px-1 mb-2.5">
+              <div class="flex items-center gap-2">
+                <h2 class="text-[15px] font-bold text-[#191F28]">주요 앱</h2>
+                <span class="text-[11px] font-semibold text-[#8B95A1]">${showingTopOnly ? 'S·A등급' : '전체'}</span>
+              </div>
+              <button onclick="switchTab('apps')" class="text-[12px] font-semibold text-emerald-600 hover:text-emerald-700">전체 보기 →</button>
             </div>
-            <div class="card p-4">
-              <p class="text-[11px] font-medium text-[#6B7684]">누적 출금/전환</p>
-              <p class="text-[18px] font-bold text-[#191F28] mt-1">${formatWon(getTotalSettledWon())}</p>
-              <p class="text-[11px] text-[#6B7684] font-medium mt-1">${state.settlements.length}건 정산 완료</p>
-            </div>
+
+            ${mainApps.length === 0 ? `
+              <div class="card p-8 text-center">
+                <p class="text-[14px] font-semibold text-[#4E5968]">등록된 앱이 없습니다</p>
+                <p class="text-[12px] text-[#8B95A1] mt-1">주요 앱을 추가해 한눈에 관리해 보세요.</p>
+                <button onclick="openAppModal()" class="mt-3 text-[13px] font-semibold text-white bg-emerald-500 px-4 py-2 rounded-xl">+ 앱 추가</button>
+              </div>
+            ` : `
+              <div class="space-y-2">
+                ${mainApps.map(app => {
+                  const g = getAppGrade(app);
+                  const won = Math.round((Number(app.currentPoints) || 0) * (Number(app.cashRatio) || 1));
+                  const todo = (app.todayTodo || '').trim();
+                  return `
+                    <button type="button" onclick="openAppModal('${app.id}')" class="card w-full p-4 flex items-center justify-between gap-3 text-left active:scale-[0.99] transition">
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-2 min-w-0">
+                          <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:${app.color}"></span>
+                          <span class="text-[15px] font-bold text-[#191F28] truncate">${escapeHtml(app.name)}</span>
+                          <span class="text-[10.5px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap flex-shrink-0 ${getGradeBadgeClass(g)}">${g}등급</span>
+                        </div>
+                        ${todo ? `<p class="text-[11.5px] text-emerald-700 font-medium mt-1 truncate pl-4">체크 · ${escapeHtml(todo)}</p>` : ''}
+                      </div>
+                      <div class="text-right flex-shrink-0">
+                        <p class="text-[14px] font-bold text-[#191F28]">${formatNum(app.currentPoints)}${escapeHtml(app.unit)}</p>
+                        <p class="text-[11px] font-medium text-[#8B95A1]">약 ${formatWon(won)}</p>
+                      </div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+              <button type="button" onclick="openAppModal()" class="w-full mt-3 py-2.5 rounded-xl border border-dashed border-[#D1D6DB] text-[12.5px] font-semibold text-[#6B7684] hover:border-emerald-400 hover:text-emerald-600 hover:bg-emerald-50/40 transition">
+                + 새 앱 추가
+              </button>
+            `}
           </section>
         </div>
       `;
@@ -812,7 +961,7 @@
       if (!categories.includes(appFilter)) appFilter = '전체';
       const pointGroups = ['전체', ...state.pointGroups];
       if (!pointGroups.includes(pointGroupFilter)) pointGroupFilter = '전체';
-      const gradeOrder = { A: 0, B: 1, C: 2, D: 3 };
+      const gradeOrder = { S: 0, A: 1, B: 2, C: 3, D: 4 };
       const filtered = state.apps
         .filter(a =>
           (appFilter === '전체' || a.category === appFilter) &&
@@ -828,16 +977,16 @@
       const main = document.getElementById('main-content');
       main.innerHTML = `
         <div class="space-y-3.5 fade-in">
-          <!-- Category Chips (성격) + Custom Manage Button -->
+          <!-- Category Chips (유형) + Custom Manage Button -->
           <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            <span class="text-[11px] font-semibold text-[#8B95A1] flex-shrink-0 mr-0.5">성격</span>
+            <span class="text-[11px] font-semibold text-[#8B95A1] flex-shrink-0 mr-0.5">유형</span>
             ${categories.map(cat => `
               <button onclick="setAppFilter('${escapeAttr(cat)}')" class="px-3.5 py-1.5 rounded-full text-[12px] font-semibold flex-shrink-0 transition ${appFilter === cat ? 'bg-[#191F28] text-white' : 'bg-white text-[#6B7684] border border-[#E5E8EB] hover:bg-gray-50'}">
                 ${escapeHtml(cat)}
               </button>
             `).join('')}
             <button onclick="openCategoryModal()" class="px-3 py-1.5 rounded-full text-[12px] font-semibold flex-shrink-0 bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">
-              + 성격
+              + 유형
             </button>
           </div>
 
@@ -963,7 +1112,17 @@
                     </div>
                   </div>
 
-                  ${app.memo ? `<p class="text-[12px] text-[#6B7684] mt-2.5 px-1">💡 ${escapeHtml(app.memo)}</p>` : ''}
+                  <div class="mt-2.5 flex items-center gap-2 px-2.5 py-2 rounded-xl bg-[#F7F8FA]">
+                    <button type="button" onclick="toggleKeyCheckDone('app_${app.id}')" aria-label="오늘 할일 체크" class="w-5 h-5 rounded-full flex-shrink-0 flex items-center justify-center border-2 transition ${isKeyCheckDone('app_' + app.id) ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-[#CBD5E1] bg-white text-transparent'}">
+                      <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                    </button>
+                    <button type="button" onclick="openAppTodoModal('${app.id}')" class="flex-1 min-w-0 text-left flex items-center gap-1.5">
+                      <span class="text-[10.5px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md whitespace-nowrap flex-shrink-0">오늘 할일</span>
+                      <span class="text-[12px] truncate ${app.todayTodo ? (isKeyCheckDone('app_' + app.id) ? 'line-through text-[#8B95A1]' : 'text-[#191F28] font-medium') : 'text-[#8B95A1]'}">${app.todayTodo ? escapeHtml(app.todayTodo) : '주요 체크사항 추가...'}</span>
+                    </button>
+                  </div>
+
+                  ${app.memo ? `<p class="text-[12px] text-[#6B7684] mt-2 px-1">💡 ${escapeHtml(app.memo)}</p>` : ''}
                 </article>
               `;
             }).join('')}
@@ -1354,7 +1513,259 @@
       root.classList.add('flex');
     }
 
+// Voice recognition (Web Speech API, Korean)
+    let activeRecognition = null;
+    let activeVoiceBtnId = null;
+
+    function stopVoiceRecognition() {
+      if (activeRecognition) {
+        try { activeRecognition.onresult = null; activeRecognition.onerror = null; activeRecognition.onend = null; activeRecognition.stop(); } catch (e) {}
+        activeRecognition = null;
+      }
+      if (activeVoiceBtnId) {
+        const prevBtn = document.getElementById(activeVoiceBtnId);
+        if (prevBtn) prevBtn.classList.remove('voice-listening');
+        activeVoiceBtnId = null;
+      }
+    }
+
+    function getSpeechRecognitionCtor() {
+      return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+    }
+
+    function startVoiceForField(inputId, btnId, mode = 'replace') {
+      const Ctor = getSpeechRecognitionCtor();
+      if (!Ctor) {
+        showToast('이 브라우저는 음성 인식을 지원하지 않아요 (크롬/삼성 인터넷 권장)');
+        return;
+      }
+      if (activeVoiceBtnId === btnId) {
+        stopVoiceRecognition();
+        showToast('음성 입력을 중지했어요');
+        return;
+      }
+      stopVoiceRecognition();
+
+      const btn = document.getElementById(btnId);
+      const input = document.getElementById(inputId);
+      if (!input) return;
+
+      const rec = new Ctor();
+      rec.lang = 'ko-KR';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+
+      activeRecognition = rec;
+      activeVoiceBtnId = btnId;
+      if (btn) btn.classList.add('voice-listening');
+      showToast('🎙️ 듣고 있어요... 말씀해 주세요');
+
+      rec.onresult = (e) => {
+        const raw = (e.results[0] && e.results[0][0] && e.results[0][0].transcript || '').trim();
+        if (!raw) return;
+        if (mode === 'mission') {
+          const numMatch = raw.match(/(\d[\d,]*)\s*(?:원|캐시|포인트|p|P)?$/);
+          let line = '';
+          if (numMatch) {
+            const title = raw.slice(0, numMatch.index).trim() || '매일 미션';
+            const amt = numMatch[1].replace(/,/g, '');
+            line = `${title}|${amt}`;
+          } else {
+            line = `${raw}|50`;
+          }
+          input.value = input.value.trim() ? `${input.value.trim()}\n${line}` : line;
+          showToast(`미션 추가됨: ${line}`);
+        } else if (mode === 'append') {
+          input.value = input.value.trim() ? `${input.value.trim()} ${raw}` : raw;
+          showToast(`입력됨: ${raw}`);
+        } else {
+          input.value = raw;
+          showToast(`입력됨: ${raw}`);
+        }
+        input.focus();
+      };
+
+      rec.onerror = (e) => {
+        if (e.error === 'not-allowed' || e.error === 'permission-denied') {
+          showToast('마이크 권한이 필요해요. 브라우저 설정에서 허용해 주세요.');
+        } else if (e.error === 'no-speech') {
+          showToast('음성이 들리지 않았어요. 다시 눌러 말씀해 주세요.');
+        } else if (e.error !== 'aborted') {
+          showToast('음성 인식에 실패했어요. 다시 시도해 주세요.');
+        }
+      };
+
+      rec.onend = () => {
+        if (activeVoiceBtnId === btnId) {
+          stopVoiceRecognition();
+        }
+      };
+
+      try { rec.start(); } catch (e) { stopVoiceRecognition(); showToast('음성 인식을 시작할 수 없어요'); }
+    }
+
+    function parseVoiceAppInput(transcript) {
+      let text = transcript.trim();
+      const result = { name: '', grade: null, cashoutType: null, category: null, pointGroup: null, expected: null, missionTitle: null };
+
+      // Grade detection
+      if (/(?:s|S|에스)\s*등급/.test(text)) { result.grade = 'S'; text = text.replace(/(?:s|S|에스)\s*등급/g, ' '); }
+      else if (/(?:a|A|에이)\s*등급/.test(text)) { result.grade = 'A'; text = text.replace(/(?:a|A|에이)\s*등급/g, ' '); }
+      else if (/(?:b|B|비)\s*등급/.test(text)) { result.grade = 'B'; text = text.replace(/(?:b|B|비)\s*등급/g, ' '); }
+      else if (/(?:c|C|씨)\s*등급/.test(text)) { result.grade = 'C'; text = text.replace(/(?:c|C|씨)\s*등급/g, ' '); }
+      else if (/(?:d|D|디)\s*등급/.test(text)) { result.grade = 'D'; text = text.replace(/(?:d|D|디)\s*등급/g, ' '); }
+
+      // Cashout type detection
+      if (/현금화\s*(?:불가능|불가|안\s*됨|안돼)|현금\s*불가/.test(text)) {
+        result.cashoutType = '현금화 불가능';
+        text = text.replace(/현금화\s*(?:불가능|불가|안\s*됨|안돼)|현금\s*불가/g, ' ');
+      } else if (/준\s*현금화?|기프티콘/.test(text)) {
+        result.cashoutType = '준현금화';
+        text = text.replace(/준\s*현금화?|기프티콘/g, ' ');
+      } else if (/현금화\s*가능|현금\s*가능|현금화/.test(text)) {
+        result.cashoutType = '현금화 가능';
+        text = text.replace(/현금화\s*가능|현금\s*가능|현금화/g, ' ');
+      }
+
+      // Point group detection (check saved groups + common Korean aliases)
+      const pgAliases = [
+        { match: /엘\s*포인트|l\.?\s*point/i, target: 'L.POINT(엘포인트)' },
+        { match: /네이버\s*페이|네이버\s*포인트/, target: '네이버페이' },
+        { match: /토스\s*포인트|현금\s*토스/, target: '현금/토스' },
+        { match: /카카오\s*페이/, target: '카카오페이' },
+        { match: /오케이\s*캐쉬백|ok\s*캐쉬백/i, target: 'OK캐쉬백' },
+        { match: /씨제이\s*원|cj\s*one/i, target: 'CJ ONE' },
+        { match: /에이치\s*포인트|h\.?\s*point/i, target: 'H.Point' }
+      ];
+      for (const a of pgAliases) {
+        if (a.match.test(text) && state.pointGroups.includes(a.target)) {
+          result.pointGroup = a.target;
+          break;
+        }
+      }
+      if (!result.pointGroup) {
+        for (const pg of state.pointGroups) {
+          if (pg !== '기타 포인트' && text.includes(pg)) {
+            result.pointGroup = pg;
+            break;
+          }
+        }
+      }
+
+      // Category detection
+      for (const cat of state.categories) {
+        if (cat !== '기타' && text.includes(cat)) {
+          result.category = cat;
+          text = text.replace(cat, ' ');
+          break;
+        }
+      }
+
+      // Number (expected points / mission)
+      const numMatch = text.match(/(\d[\d,]*)\s*(원|캐시|포인트|p|P)?/);
+      if (numMatch) {
+        result.expected = parseInt(numMatch[1].replace(/,/g, ''), 10);
+        text = text.replace(numMatch[0], ' ');
+      }
+
+      // Remaining clean phrase -> app name
+      const cleaned = text.replace(/\s+/g, ' ').trim();
+      if (cleaned) {
+        const words = cleaned.split(' ');
+        result.name = words[0];
+        if (words.length > 1) result.missionTitle = words.slice(1).join(' ');
+      }
+      return result;
+    }
+
+    function startSmartVoiceAdd() {
+      const Ctor = getSpeechRecognitionCtor();
+      if (!Ctor) {
+        showToast('이 브라우저는 음성 인식을 지원하지 않아요 (크롬/삼성 인터넷 권장)');
+        return;
+      }
+      const btnId = 'btn-smart-voice';
+      const statusEl = document.getElementById('smart-voice-status');
+      if (activeVoiceBtnId === btnId) {
+        stopVoiceRecognition();
+        if (statusEl) statusEl.textContent = '예: "캐시워크 A등급 만보기 준현금화 100원"';
+        return;
+      }
+      stopVoiceRecognition();
+
+      const btn = document.getElementById(btnId);
+      const rec = new Ctor();
+      rec.lang = 'ko-KR';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+
+      activeRecognition = rec;
+      activeVoiceBtnId = btnId;
+      if (btn) btn.classList.add('voice-listening');
+      if (statusEl) statusEl.textContent = '🎙️ 듣고 있어요... 앱 이름과 등급, 유형을 말씀해 주세요';
+
+      rec.onresult = (e) => {
+        const raw = (e.results[0] && e.results[0][0] && e.results[0][0].transcript || '').trim();
+        if (!raw) return;
+        const parsed = parseVoiceAppInput(raw);
+        if (parsed.name) {
+          const el = document.getElementById('f-name');
+          if (el) el.value = parsed.name;
+        }
+        if (parsed.grade) {
+          const el = document.getElementById('f-grade');
+          if (el) el.value = parsed.grade;
+        }
+        if (parsed.cashoutType) {
+          const el = document.getElementById('f-cashout');
+          if (el) el.value = parsed.cashoutType;
+        }
+        if (parsed.category) {
+          const el = document.getElementById('f-cat');
+          if (el) el.value = parsed.category;
+        }
+        if (parsed.pointGroup) {
+          const el = document.getElementById('f-pointgroup');
+          if (el) el.value = parsed.pointGroup;
+        }
+        if (parsed.expected !== null) {
+          const expEl = document.getElementById('f-exp');
+          if (expEl) expEl.value = parsed.expected;
+          const misEl = document.getElementById('f-missions');
+          if (misEl) {
+            const title = parsed.missionTitle || '매일 출석체크';
+            misEl.value = `${title}|${parsed.expected}`;
+          }
+        } else if (parsed.missionTitle) {
+          const misEl = document.getElementById('f-missions');
+          if (misEl) misEl.value = `${parsed.missionTitle}|50`;
+        }
+        if (statusEl) statusEl.textContent = `인식됨: "${raw}" (확인 후 저장하세요)`;
+        showToast('음성으로 항목을 채웠어요! 확인 후 저장하세요.');
+      };
+
+      rec.onerror = (e) => {
+        if (e.error === 'not-allowed' || e.error === 'permission-denied') {
+          if (statusEl) statusEl.textContent = '마이크 권한을 허용해 주세요.';
+          showToast('마이크 권한이 필요해요.');
+        } else if (e.error === 'no-speech') {
+          if (statusEl) statusEl.textContent = '음성이 들리지 않았어요. 다시 시도해 주세요.';
+        } else if (e.error !== 'aborted') {
+          if (statusEl) statusEl.textContent = '음성 인식에 실패했어요. 다시 시도해 주세요.';
+        }
+      };
+
+      rec.onend = () => {
+        if (activeVoiceBtnId === btnId) {
+          stopVoiceRecognition();
+        }
+      };
+
+      try { rec.start(); } catch (e) { stopVoiceRecognition(); showToast('음성 인식을 시작할 수 없어요'); }
+    }
+
     function closeModal() {
+      stopVoiceRecognition();
       const root = document.getElementById('modal-root');
       root.classList.add('hidden');
       root.classList.remove('flex');
@@ -1373,7 +1784,8 @@
             <button onclick="closeModal()" class="text-[#8B95A1] hover:text-[#191F28] text-xl leading-none">&times;</button>
           </div>
           <form onsubmit="submitAddCategory(event)" class="flex gap-2 mb-4">
-            <input id="new-cat-input" required maxlength="12" placeholder="새 카테고리 이름 (예: 영수증)" class="flex-1 px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+            <input id="new-cat-input" required maxlength="12" placeholder="새 카테고리 이름 (예: 영수증)" class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+            <button type="button" id="btn-mic-cat" onclick="startVoiceForField('new-cat-input', 'btn-mic-cat', 'replace')" aria-label="음성 입력" class="px-3 py-2.5 rounded-xl border border-[#D1D6DB] bg-white text-[#4E5968] hover:bg-emerald-50 hover:text-emerald-600 flex items-center justify-center flex-shrink-0 transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z"/></svg></button>
             <button type="submit" class="px-4 py-2.5 rounded-xl bg-emerald-500 text-white font-bold text-[13px] hover:bg-emerald-600 flex-shrink-0">추가</button>
           </form>
           <p class="text-[11.5px] font-semibold text-[#6B7684] mb-2">현재 카테고리 (${state.categories.length}개)</p>
@@ -1441,7 +1853,8 @@
           </div>
           <p class="text-[12px] text-[#6B7684] mb-3">서로 다른 앱이라도 같은 포인트를 모으면 하나로 묶어서 볼 수 있어요. (예: L.POINT, 네이버페이)</p>
           <form onsubmit="submitAddPointGroup(event)" class="flex gap-2 mb-4">
-            <input id="new-pg-input" required maxlength="16" placeholder="새 포인트 이름 (예: 해피포인트)" class="flex-1 px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] focus:outline-none focus:ring-2 focus:ring-purple-400" />
+            <input id="new-pg-input" required maxlength="16" placeholder="새 포인트 이름 (예: 해피포인트)" class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] focus:outline-none focus:ring-2 focus:ring-purple-400" />
+            <button type="button" id="btn-mic-pg" onclick="startVoiceForField('new-pg-input', 'btn-mic-pg', 'replace')" aria-label="음성 입력" class="px-3 py-2.5 rounded-xl border border-[#D1D6DB] bg-white text-[#4E5968] hover:bg-purple-50 hover:text-purple-600 flex items-center justify-center flex-shrink-0 transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z"/></svg></button>
             <button type="submit" class="px-4 py-2.5 rounded-xl bg-purple-600 text-white font-bold text-[13px] hover:bg-purple-700 flex-shrink-0">추가</button>
           </form>
           <p class="text-[11.5px] font-semibold text-[#6B7684] mb-2">현재 포인트 종류 (${state.pointGroups.length}개)</p>
@@ -1706,15 +2119,25 @@
             <h3 class="text-[17px] font-bold">${existing ? '앱 정보 수정' : '새 앱테크 추가'}</h3>
             <button onclick="closeModal()" class="text-[#8B95A1] hover:text-[#191F28] text-xl leading-none">&times;</button>
           </div>
+          <div class="mb-3 p-3 rounded-2xl bg-emerald-50 border border-emerald-100">
+            <button type="button" id="btn-smart-voice" onclick="startSmartVoiceAdd()" class="w-full py-2.5 px-3 rounded-xl bg-white border border-emerald-200 text-emerald-700 font-bold text-[13px] flex items-center justify-center gap-2 hover:bg-emerald-100/60 active:scale-[0.98] transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z"/></svg>
+              <span>말로 한 번에 입력하기</span>
+            </button>
+            <p id="smart-voice-status" class="text-[11px] text-emerald-700/80 text-center mt-1.5">예: "캐시워크 A등급 만보기 준현금화 100원"</p>
+          </div>
           <form onsubmit="submitApp(event, '${existing ? existing.id : ''}')" class="space-y-3">
             <div>
               <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">앱 이름</label>
-              <input id="f-name" required value="${existing ? escapeAttr(existing.name) : ''}" placeholder="예: 모니모, 캐시슬라이드" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+              <div class="flex gap-2">
+                <input id="f-name" required value="${existing ? escapeAttr(existing.name) : ''}" placeholder="예: 모니모, 캐시슬라이드" class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+                <button type="button" id="btn-mic-name" onclick="startVoiceForField('f-name', 'btn-mic-name', 'replace')" aria-label="앱 이름 음성 입력" class="px-3 py-2.5 rounded-xl border border-[#D1D6DB] bg-white text-[#4E5968] hover:bg-emerald-50 hover:text-emerald-600 flex items-center justify-center flex-shrink-0 transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z"/></svg></button>
+              </div>
             </div>
             <div class="grid grid-cols-2 gap-2.5">
               <div>
                 <div class="flex items-center justify-between mb-1">
-                  <label class="block text-[12px] font-semibold text-[#4E5968]">성격(카테고리)</label>
+                  <label class="block text-[12px] font-semibold text-[#4E5968]">유형(카테고리)</label>
                   <button type="button" onclick="openCategoryModal()" class="text-[11px] font-semibold text-emerald-600">+ 직접 추가</button>
                 </div>
                 <select id="f-cat" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px] bg-white">
@@ -1770,12 +2193,28 @@
               </div>
             </div>
             <div>
-              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">일일 미션 (줄마다: 미션명|예상포인트)</label>
+              <div class="flex items-center justify-between mb-1">
+                <label class="block text-[12px] font-semibold text-[#4E5968]">일일 미션 (줄마다: 미션명|예상포인트)</label>
+                <button type="button" id="btn-mic-missions" onclick="startVoiceForField('f-missions', 'btn-mic-missions', 'mission')" class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg transition">
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z"/></svg>
+                  <span>음성 추가</span>
+                </button>
+              </div>
               <textarea id="f-missions" rows="3" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[13px]">${escapeHtml(missionsText)}</textarea>
             </div>
             <div>
+              <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">주요 체크 / 오늘 꼭 할일</label>
+              <div class="flex gap-2">
+                <input id="f-todo" value="${existing ? escapeAttr(existing.todayTodo || '') : ''}" placeholder="예: 10,000보 보물상자, 출석체크" class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+                <button type="button" id="btn-mic-todo" onclick="startVoiceForField('f-todo', 'btn-mic-todo', 'replace')" aria-label="오늘 할일 음성 입력" class="px-3 py-2.5 rounded-xl border border-[#D1D6DB] bg-white text-[#4E5968] hover:bg-emerald-50 hover:text-emerald-600 flex items-center justify-center flex-shrink-0 transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z"/></svg></button>
+              </div>
+            </div>
+            <div>
               <label class="block text-[12px] font-semibold text-[#4E5968] mb-1">실행 메모</label>
-              <input id="f-memo" value="${existing ? escapeAttr(existing.memo || '') : ''}" placeholder="예: 오전 9시 푸시 확인" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+              <div class="flex gap-2">
+                <input id="f-memo" value="${existing ? escapeAttr(existing.memo || '') : ''}" placeholder="예: 오전 9시 푸시 확인" class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-[#D1D6DB] text-[14px]" />
+                <button type="button" id="btn-mic-memo" onclick="startVoiceForField('f-memo', 'btn-mic-memo', 'append')" aria-label="메모 음성 입력" class="px-3 py-2.5 rounded-xl border border-[#D1D6DB] bg-white text-[#4E5968] hover:bg-emerald-50 hover:text-emerald-600 flex items-center justify-center flex-shrink-0 transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z"/></svg></button>
+              </div>
             </div>
             <div>
               <label class="block text-[12px] font-semibold text-[#4E5968] mb-1.5">대표 색상</label>
@@ -1813,6 +2252,8 @@
       const pgEl = document.getElementById('f-pointgroup');
       const pointGroup = (pgEl && pgEl.value) ? pgEl.value : '기타 포인트';
       const memo = document.getElementById('f-memo').value.trim();
+      const todoEl = document.getElementById('f-todo');
+      const todayTodo = todoEl ? todoEl.value.trim() : '';
       const colorEl = document.querySelector('input[name="f-color"]:checked');
       const color = colorEl ? colorEl.value : '#10B981';
       const rawMissions = document.getElementById('f-missions').value
@@ -1827,11 +2268,11 @@
       if (appId) {
         const idx = state.apps.findIndex(a => a.id === appId);
         if (idx >= 0) {
-          state.apps[idx] = { ...state.apps[idx], name, category, grade, cashoutType, pointGroup, unit, expectedDaily, cashRatio, minWithdraw, currentPoints, memo, color, missions: rawMissions };
+          state.apps[idx] = { ...state.apps[idx], name, category, grade, cashoutType, pointGroup, unit, expectedDaily, cashRatio, minWithdraw, currentPoints, todayTodo, memo, color, missions: rawMissions };
           showToast(`${name} 정보를 수정했습니다.`);
         }
       } else {
-        state.apps.push({ id: uid('app'), name, category, grade, cashoutType, pointGroup, unit, expectedDaily, cashRatio, minWithdraw, currentPoints, memo, color, missions: rawMissions });
+        state.apps.push({ id: uid('app'), name, category, grade, cashoutType, pointGroup, unit, expectedDaily, cashRatio, minWithdraw, currentPoints, todayTodo, memo, color, missions: rawMissions });
         showToast(`${name} 앱이 추가되었습니다.`);
       }
 
