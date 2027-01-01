@@ -354,6 +354,8 @@
     let gradeFilter = '전체';
     let cashoutFilter = '전체';
     let pointGroupFilter = '전체';
+    let selectedStatsMonth = getTodayStr().slice(0, 7);
+    let statsCashoutFilter = '전체';
     let accountSearch = '';
     let revealedPasswords = {};
     let charts = {};
@@ -390,6 +392,9 @@
         }
         if (!parsed.todayCheckDone || typeof parsed.todayCheckDone !== 'object') {
           parsed.todayCheckDone = {};
+        }
+        if (!parsed.monthlySnapshots || typeof parsed.monthlySnapshots !== 'object') {
+          parsed.monthlySnapshots = {};
         }
         parsed.apps = parsed.apps.map(a => {
           const next = { ...a };
@@ -1264,61 +1269,576 @@
       copyText(acc[field] || '', label);
     }
 
+    // Monthly Balance Snapshot & Cashout Statistics
+    function getCurrentMonthKey() {
+      return getTodayStr().slice(0, 7);
+    }
+
+    function shiftMonthKey(monthKey, delta) {
+      const [y, m] = monthKey.split('-').map(Number);
+      const d = new Date(y, (m - 1) + delta, 1);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    function formatMonthLabel(monthKey) {
+      const [y, m] = monthKey.split('-');
+      return `${y}년 ${Number(m)}월`;
+    }
+
+    function getSnapshotAppEntries(monthKey) {
+      const snaps = state.monthlySnapshots || {};
+      const snap = snaps[monthKey];
+      if (!snap || !snap.balances) return null;
+      return snap.balances;
+    }
+
+    // Automatically finds the most recent previous month snapshot before targetMonth
+    function getPrevMonthKeyWithData(targetMonth) {
+      const exactPrev = shiftMonthKey(targetMonth, -1);
+      if (getSnapshotAppEntries(exactPrev)) return exactPrev;
+      const older = Object.keys(state.monthlySnapshots || {})
+        .filter(mk => mk < targetMonth && getSnapshotAppEntries(mk))
+        .sort();
+      return older.length > 0 ? older[older.length - 1] : exactPrev;
+    }
+
+    function computeMonthTotals(monthKey) {
+      const balances = getSnapshotAppEntries(monthKey);
+      const totals = {
+        totalWon: 0,
+        totalCashoutWon: 0,
+        totalUsedWon: 0,
+        cashableWon: 0,
+        semiWon: 0,
+        nonCashWon: 0,
+        hasData: !!balances,
+        perApp: {}
+      };
+      if (!balances) return totals;
+
+      const seen = new Set();
+      state.apps.forEach(app => {
+        seen.add(app.id);
+        const rec = balances[app.id];
+        if (rec === undefined) return;
+        const pts = typeof rec === 'object' ? (Number(rec.points) || 0) : (Number(rec) || 0);
+        const ratio = (typeof rec === 'object' && rec.cashRatio !== undefined) ? (Number(rec.cashRatio) || 1) : (Number(app.cashRatio) || 1);
+        const won = (typeof rec === 'object' && rec.won !== undefined) ? (Number(rec.won) || 0) : Math.round(pts * ratio);
+        const cashout = (typeof rec === 'object' && rec.cashout !== undefined) ? (Number(rec.cashout) || 0) : 0;
+        const used = (typeof rec === 'object' && rec.used !== undefined) ? (Number(rec.used) || 0) : 0;
+        const ctype = (typeof rec === 'object' && rec.cashoutType) ? rec.cashoutType : getAppCashoutType(app);
+        totals.perApp[app.id] = {
+          id: app.id,
+          name: app.name,
+          unit: app.unit,
+          color: app.color,
+          cashoutType: ctype,
+          points: pts,
+          won,
+          cashout,
+          used,
+          ratio
+        };
+        totals.totalWon += won;
+        totals.totalCashoutWon += cashout;
+        totals.totalUsedWon += used;
+        if (ctype === '현금화 가능') totals.cashableWon += won;
+        else if (ctype === '현금화 불가능') totals.nonCashWon += won;
+        else totals.semiWon += won;
+      });
+
+      Object.keys(balances).forEach(appId => {
+        if (seen.has(appId)) return;
+        const rec = balances[appId];
+        if (!rec || typeof rec !== 'object') return;
+        const pts = Number(rec.points) || 0;
+        const won = Number(rec.won) || 0;
+        const cashout = Number(rec.cashout) || 0;
+        const used = Number(rec.used) || 0;
+        const ctype = rec.cashoutType || '준현금화';
+        totals.perApp[appId] = {
+          id: appId,
+          name: rec.name || '삭제된 앱',
+          unit: rec.unit || 'P',
+          color: '#94A3B8',
+          cashoutType: ctype,
+          points: pts,
+          won,
+          cashout,
+          used,
+          ratio: Number(rec.cashRatio) || 1
+        };
+        totals.totalWon += won;
+        totals.totalCashoutWon += cashout;
+        totals.totalUsedWon += used;
+        if (ctype === '현금화 가능') totals.cashableWon += won;
+        else if (ctype === '현금화 불가능') totals.nonCashWon += won;
+        else totals.semiWon += won;
+      });
+
+      return totals;
+    }
+
+    function getMonthSettledWon(monthKey) {
+      return (state.settlements || [])
+        .filter(s => String(s.date || '').startsWith(monthKey))
+        .reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+    }
+
+    function formatDiffWon(diff) {
+      if (diff > 0) return `+${formatWon(diff)}`;
+      if (diff < 0) return `-${formatWon(Math.abs(diff))}`;
+      return '0원';
+    }
+
+    function formatDiffPts(diff, unit) {
+      if (diff > 0) return `+${formatNum(diff)}${unit}`;
+      if (diff < 0) return `-${formatNum(Math.abs(diff))}${unit}`;
+      return `0${unit}`;
+    }
+
+    function diffTextClass(diff) {
+      if (diff > 0) return 'text-emerald-600';
+      if (diff < 0) return 'text-rose-500';
+      return 'text-[#8B95A1]';
+    }
+
+    function setStatsMonth(monthKey) {
+      if (!monthKey) return;
+      selectedStatsMonth = monthKey;
+      renderStats();
+    }
+
+    function setStatsCashoutFilter(type) {
+      statsCashoutFilter = type;
+      renderStats();
+    }
+
+    function saveCurrentAsMonthSnapshot(monthKey) {
+      if (!state.monthlySnapshots || typeof state.monthlySnapshots !== 'object') {
+        state.monthlySnapshots = {};
+      }
+      const balances = {};
+      state.apps.forEach(app => {
+        const pts = Math.max(0, Number(app.currentPoints) || 0);
+        const ratio = Number(app.cashRatio) || 1;
+        balances[app.id] = {
+          points: pts,
+          won: Math.round(pts * ratio),
+          cashout: 0,
+          used: 0,
+          cashRatio: ratio,
+          cashoutType: getAppCashoutType(app),
+          name: app.name,
+          unit: app.unit
+        };
+      });
+      state.monthlySnapshots[monthKey] = {
+        balances,
+        savedAt: new Date().toISOString()
+      };
+      saveState();
+      selectedStatsMonth = monthKey;
+      renderStats();
+      showToast(`${formatMonthLabel(monthKey)} 잔액을 저장했어요!`);
+    }
+
+    function updateSnapLiveCalc(appId, prevWon, ratio) {
+      const ptsEl = document.getElementById(`snap-pts-${appId}`);
+      const cashEl = document.getElementById(`snap-cash-${appId}`);
+      const usedEl = document.getElementById(`snap-used-${appId}`);
+      const calcEl = document.getElementById(`snap-calc-${appId}`);
+      if (!calcEl) return;
+      const curPts = Math.max(0, Number(ptsEl ? ptsEl.value : 0) || 0);
+      const curWon = Math.round(curPts * ratio);
+      const cashout = Math.max(0, Number(cashEl ? cashEl.value : 0) || 0);
+      const used = Math.max(0, Number(usedEl ? usedEl.value : 0) || 0);
+      const diffWon = curWon - prevWon;
+      const netWon = diffWon + cashout + used;
+      calcEl.innerHTML = `잔액 증감 <b class="${diffWon >= 0 ? 'text-emerald-600' : 'text-rose-500'}">${formatDiffWon(diffWon)}</b> · 순적립 <b class="${netWon >= 0 ? 'text-emerald-600' : 'text-rose-500'}">${formatDiffWon(netWon)}</b>`;
+    }
+
+    function openMonthlySnapshotModal(monthKey) {
+      const targetMonth = monthKey || selectedStatsMonth || getCurrentMonthKey();
+      const existing = getSnapshotAppEntries(targetMonth) || {};
+      const prevMonth = getPrevMonthKeyWithData(targetMonth);
+      const prevSnap = getSnapshotAppEntries(prevMonth) || {};
+      const hasAnyPrev = Object.keys(prevSnap).length > 0;
+
+      openModal(`
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-[17px] font-bold">월별 잔액 · 현금화 · 사용 입력</h3>
+            <button onclick="closeModal()" class="text-[#8B95A1] hover:text-[#191F28] text-xl leading-none">&times;</button>
+          </div>
+          <p class="text-[11.5px] text-[#6B7684] mb-3">
+            ${hasAnyPrev ? `이전 기록(<b>${formatMonthLabel(prevMonth)}</b>) 잔액을 전월 포인트로 자동 불러왔어요.` : `첫 기준월입니다. 당월 보유 포인트를 입력해 시작해 보세요.`}
+          </p>
+          <form onsubmit="submitMonthlySnapshot(event)" class="space-y-3">
+            <div class="flex items-center gap-2">
+              <input id="snap-month" type="month" required value="${targetMonth}" onchange="openMonthlySnapshotModal(this.value)" class="flex-1 px-3 py-2 rounded-xl border border-[#D1D6DB] text-[14px] font-bold bg-white" />
+              <button type="button" onclick="fillSnapshotFromCurrentApps()" class="px-2.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold flex-shrink-0">현재 잔액</button>
+              <button type="button" onclick="closeModal(); openAppModal();" class="px-2.5 py-2 rounded-xl bg-[#F2F4F6] text-[#4E5968] text-[11px] font-bold flex-shrink-0">+ 앱</button>
+            </div>
+
+            <div class="space-y-2 max-h-72 overflow-y-auto pr-0.5">
+              ${state.apps.length === 0 ? `<p class="text-[12.5px] text-[#8B95A1] text-center py-6">등록된 앱이 없습니다. 우측 상단 <b>+ 앱</b>으로 먼저 추가해 주세요.</p>` : state.apps.map(app => {
+                const rec = existing[app.id];
+                const prevRec = prevSnap[app.id];
+                const ratio = Number(app.cashRatio) || 1;
+                const prevPts = prevRec !== undefined
+                  ? (typeof prevRec === 'object' ? (Number(prevRec.points) || 0) : (Number(prevRec) || 0))
+                  : 0;
+                const prevWon = prevRec !== undefined
+                  ? (typeof prevRec === 'object' && prevRec.won !== undefined ? (Number(prevRec.won) || 0) : Math.round(prevPts * ratio))
+                  : 0;
+                const initialPts = rec !== undefined
+                  ? (typeof rec === 'object' ? (Number(rec.points) || 0) : (Number(rec) || 0))
+                  : (Number(app.currentPoints) || 0);
+                const initialCash = rec !== undefined && typeof rec === 'object' ? (Number(rec.cashout) || 0) : 0;
+                const initialUsed = rec !== undefined && typeof rec === 'object' ? (Number(rec.used) || 0) : 0;
+                const initWon = Math.round(initialPts * ratio);
+                const initDiff = initWon - prevWon;
+                const initNet = initDiff + initialCash + initialUsed;
+
+                return `
+                  <div class="bg-[#F7F8FA] rounded-xl p-3 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-1.5 min-w-0">
+                        <span class="w-2 h-2 rounded-full flex-shrink-0" style="background:${app.color}"></span>
+                        <span class="text-[13px] font-bold text-[#191F28] truncate">${escapeHtml(app.name)}</span>
+                      </div>
+                      <span class="text-[10.5px] font-semibold text-[#6B7684] flex-shrink-0">전월 ${formatNum(prevPts)}${escapeHtml(app.unit)}</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1.5">
+                      <div>
+                        <label class="block text-[10px] font-semibold text-[#6B7684] mb-0.5">당월 보유 (${escapeHtml(app.unit)})</label>
+                        <input
+                          id="snap-pts-${app.id}"
+                          type="number"
+                          min="0"
+                          value="${initialPts}"
+                          oninput="updateSnapLiveCalc('${app.id}', ${prevWon}, ${ratio})"
+                          class="w-full text-right px-2 py-1.5 rounded-lg border border-[#D1D6DB] bg-white text-[12.5px] font-bold focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                        />
+                      </div>
+                      <div>
+                        <label class="block text-[10px] font-semibold text-[#6B7684] mb-0.5">현금화 (원)</label>
+                        <input
+                          id="snap-cash-${app.id}"
+                          type="number"
+                          min="0"
+                          value="${initialCash}"
+                          oninput="updateSnapLiveCalc('${app.id}', ${prevWon}, ${ratio})"
+                          class="w-full text-right px-2 py-1.5 rounded-lg border border-[#D1D6DB] bg-white text-[12.5px] font-bold focus:outline-none focus:ring-2 focus:ring-blue-400"
+                        />
+                      </div>
+                      <div>
+                        <label class="block text-[10px] font-semibold text-[#6B7684] mb-0.5">사용 (원)</label>
+                        <input
+                          id="snap-used-${app.id}"
+                          type="number"
+                          min="0"
+                          value="${initialUsed}"
+                          oninput="updateSnapLiveCalc('${app.id}', ${prevWon}, ${ratio})"
+                          class="w-full text-right px-2 py-1.5 rounded-lg border border-[#D1D6DB] bg-white text-[12.5px] font-bold focus:outline-none focus:ring-2 focus:ring-amber-400"
+                        />
+                      </div>
+                    </div>
+                    <p id="snap-calc-${app.id}" class="text-[10.5px] text-[#6B7684] text-right">
+                      잔액 증감 <b class="${initDiff >= 0 ? 'text-emerald-600' : 'text-rose-500'}">${formatDiffWon(initDiff)}</b> · 순적립 <b class="${initNet >= 0 ? 'text-emerald-600' : 'text-rose-500'}">${formatDiffWon(initNet)}</b>
+                    </p>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <label class="flex items-center gap-2 text-[12px] text-[#4E5968] font-medium px-1">
+              <input id="snap-sync-apps" type="checkbox" ${targetMonth === getCurrentMonthKey() ? 'checked' : ''} class="w-4 h-4 rounded accent-emerald-500" />
+              <span>저장 시 앱 목록의 현재 보유 포인트도 함께 업데이트</span>
+            </label>
+
+            <div class="flex gap-2 pt-1">
+              ${state.monthlySnapshots && state.monthlySnapshots[targetMonth] ? `
+                <button type="button" onclick="deleteMonthlySnapshot('${targetMonth}')" class="px-3.5 py-2.5 rounded-xl bg-rose-50 text-rose-600 font-semibold text-[13px]">삭제</button>
+              ` : ''}
+              <button type="submit" class="flex-1 py-2.5 rounded-xl bg-emerald-500 text-white font-bold text-[14px] hover:bg-emerald-600">
+                ${formatMonthLabel(targetMonth)} 저장
+              </button>
+            </div>
+          </form>
+        </div>
+      `);
+    }
+
+    function fillSnapshotFromCurrentApps() {
+      const targetMonthEl = document.getElementById('snap-month');
+      const targetMonth = targetMonthEl ? targetMonthEl.value : selectedStatsMonth;
+      const prevSnap = getSnapshotAppEntries(getPrevMonthKeyWithData(targetMonth)) || {};
+      state.apps.forEach(app => {
+        const el = document.getElementById(`snap-pts-${app.id}`);
+        if (el) {
+          el.value = Number(app.currentPoints) || 0;
+          const ratio = Number(app.cashRatio) || 1;
+          const prevRec = prevSnap[app.id];
+          const prevWon = prevRec !== undefined
+            ? (typeof prevRec === 'object' && prevRec.won !== undefined ? (Number(prevRec.won) || 0) : Math.round((Number(prevRec) || 0) * ratio))
+            : 0;
+          updateSnapLiveCalc(app.id, prevWon, ratio);
+        }
+      });
+      showToast('현재 보유 포인트를 불러왔어요.');
+    }
+
+    function submitMonthlySnapshot(e) {
+      e.preventDefault();
+      const monthKey = document.getElementById('snap-month').value;
+      if (!monthKey) return;
+      const syncApps = document.getElementById('snap-sync-apps').checked;
+      if (!state.monthlySnapshots || typeof state.monthlySnapshots !== 'object') {
+        state.monthlySnapshots = {};
+      }
+      const balances = {};
+      state.apps.forEach(app => {
+        const ptsEl = document.getElementById(`snap-pts-${app.id}`);
+        const cashEl = document.getElementById(`snap-cash-${app.id}`);
+        const usedEl = document.getElementById(`snap-used-${app.id}`);
+        const pts = Math.max(0, Number(ptsEl ? ptsEl.value : app.currentPoints) || 0);
+        const cashout = Math.max(0, Number(cashEl ? cashEl.value : 0) || 0);
+        const used = Math.max(0, Number(usedEl ? usedEl.value : 0) || 0);
+        const ratio = Number(app.cashRatio) || 1;
+        balances[app.id] = {
+          points: pts,
+          won: Math.round(pts * ratio),
+          cashout,
+          used,
+          cashRatio: ratio,
+          cashoutType: getAppCashoutType(app),
+          name: app.name,
+          unit: app.unit
+        };
+        if (syncApps) {
+          app.currentPoints = pts;
+        }
+      });
+      state.monthlySnapshots[monthKey] = {
+        balances,
+        savedAt: new Date().toISOString()
+      };
+      selectedStatsMonth = monthKey;
+      saveState();
+      closeModal();
+      render();
+      showToast(`${formatMonthLabel(monthKey)} 잔액과 현금화를 저장했어요!`);
+    }
+
+    function deleteMonthlySnapshot(monthKey) {
+      if (!state.monthlySnapshots || !state.monthlySnapshots[monthKey]) return;
+      delete state.monthlySnapshots[monthKey];
+      saveState();
+      closeModal();
+      renderStats();
+      showToast(`${formatMonthLabel(monthKey)} 기록을 삭제했어요.`);
+    }
+
     function renderStats() {
-      const todaySummary = getTodaySummary();
-      const decAmount = getCurrentMonthTotal();
-      const weeklyAmount = Math.round(decAmount * 0.28 + todaySummary.earnedWon);
-      const goal = Math.max(1000, Number(state.monthlyGoal) || 25000);
-      const goalPct = Math.min(100, Math.round((decAmount / goal) * 100));
+      const snaps = state.monthlySnapshots || {};
+      const savedMonths = Object.keys(snaps).sort();
+      if (!selectedStatsMonth) selectedStatsMonth = getCurrentMonthKey();
+
+      const curTotals = computeMonthTotals(selectedStatsMonth);
+      const prevMonth = getPrevMonthKeyWithData(selectedStatsMonth);
+      const prevTotals = computeMonthTotals(prevMonth);
+      const hasPrev = prevTotals.hasData && prevMonth !== selectedStatsMonth;
+
+      // Total cashout: sum of per-app monthly cashout entered (or settlements fallback if 0)
+      const settlementCashout = getMonthSettledWon(selectedStatsMonth);
+      const monthCashoutWon = curTotals.totalCashoutWon > 0 ? curTotals.totalCashoutWon : settlementCashout;
+      const monthUsedWon = curTotals.totalUsedWon || 0;
+
+      const balanceDiffWon = curTotals.hasData && hasPrev ? (curTotals.totalWon - prevTotals.totalWon) : null;
+      const netEarnedWon = balanceDiffWon !== null
+        ? (balanceDiffWon + monthCashoutWon + monthUsedWon)
+        : (curTotals.hasData && (monthCashoutWon > 0 || monthUsedWon > 0) ? (monthCashoutWon + monthUsedWon) : null);
+
+      const cashableDiff = curTotals.hasData && hasPrev ? (curTotals.cashableWon - prevTotals.cashableWon) : null;
+      const semiDiff = curTotals.hasData && hasPrev ? (curTotals.semiWon - prevTotals.semiWon) : null;
+      const nonCashDiff = curTotals.hasData && hasPrev ? (curTotals.nonCashWon - prevTotals.nonCashWon) : null;
+
+      // Build app-by-app comparison list with exact formula:
+      // 포인트 잔액 증감 = 당월 보유 포인트 - 전월 보유 포인트
+      // 실제 순적립(수익) = (당월 보유 포인트 - 전월 보유 포인트) + 현금화 금액
+      const allIds = Array.from(new Set([
+        ...Object.keys(curTotals.perApp),
+        ...(hasPrev ? Object.keys(prevTotals.perApp) : [])
+      ]));
+      const appRows = allIds
+        .map(id => {
+          const cur = curTotals.perApp[id] || null;
+          const prev = hasPrev ? (prevTotals.perApp[id] || null) : null;
+          const ref = cur || prev;
+          const curPts = cur ? cur.points : 0;
+          const prevPts = prev ? prev.points : 0;
+          const curWon = cur ? cur.won : 0;
+          const prevWon = prev ? prev.won : 0;
+          const cashoutWon = cur ? (cur.cashout || 0) : 0;
+          const usedWon = cur ? (cur.used || 0) : 0;
+          const diffPts = hasPrev ? (curPts - prevPts) : null;
+          const diffWon = hasPrev ? (curWon - prevWon) : null;
+          const netWon = diffWon !== null ? (diffWon + cashoutWon + usedWon) : null;
+          return {
+            id,
+            name: ref.name,
+            unit: ref.unit,
+            color: ref.color,
+            cashoutType: ref.cashoutType,
+            curPts,
+            prevPts,
+            curWon,
+            prevWon,
+            cashoutWon,
+            usedWon,
+            diffPts,
+            diffWon,
+            netWon
+          };
+        })
+        .filter(r => statsCashoutFilter === '전체' || r.cashoutType === statsCashoutFilter)
+        .sort((a, b) => {
+          if (hasPrev) return Math.abs(b.netWon || 0) - Math.abs(a.netWon || 0);
+          return b.curWon - a.curWon;
+        });
+
+      const chartMonths = savedMonths.length > 0 ? savedMonths : [selectedStatsMonth];
 
       const main = document.getElementById('main-content');
       main.innerHTML = `
         <div class="space-y-4 fade-in">
-          <!-- Period Summary -->
-          <div class="grid grid-cols-3 gap-2.5">
-            <div class="card p-3.5 text-center">
-              <p class="text-[11px] font-medium text-[#6B7684]">오늘</p>
-              <p class="text-[15px] font-bold text-emerald-600 mt-1">${formatWon(todaySummary.earnedWon)}</p>
-            </div>
-            <div class="card p-3.5 text-center">
-              <p class="text-[11px] font-medium text-[#6B7684]">이번 주</p>
-              <p class="text-[15px] font-bold text-[#191F28] mt-1">${formatWon(weeklyAmount)}</p>
-            </div>
-            <div class="card p-3.5 text-center">
-              <p class="text-[11px] font-medium text-[#6B7684]">이번 달</p>
-              <p class="text-[15px] font-bold text-[#191F28] mt-1">${formatWon(decAmount)}</p>
-            </div>
-          </div>
-
-          <!-- Monthly Goal -->
-          <section class="card p-4">
-            <div class="flex items-center justify-between">
-              <div>
-                <h2 class="text-[14px] font-bold text-[#191F28]">12월 목표 수익</h2>
-                <p class="text-[12px] text-[#6B7684] mt-0.5">${formatWon(decAmount)} / ${formatWon(goal)}</p>
+          <!-- Month Selector & Update Trigger -->
+          <section class="card p-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="setStatsMonth('${shiftMonthKey(selectedStatsMonth, -1)}')" aria-label="이전 달" class="w-8 h-8 rounded-lg bg-[#F2F4F6] text-[#4E5968] font-bold flex items-center justify-center active:scale-95">‹</button>
+                <span class="text-[15px] font-extrabold text-[#191F28] px-1">${formatMonthLabel(selectedStatsMonth)}</span>
+                <button type="button" onclick="setStatsMonth('${shiftMonthKey(selectedStatsMonth, 1)}')" aria-label="다음 달" class="w-8 h-8 rounded-lg bg-[#F2F4F6] text-[#4E5968] font-bold flex items-center justify-center active:scale-95">›</button>
               </div>
-              <span class="text-[18px] font-extrabold text-emerald-600">${goalPct}%</span>
+              <button type="button" onclick="openMonthlySnapshotModal('${selectedStatsMonth}')" class="px-3 py-2 rounded-xl bg-emerald-500 text-white text-[12px] font-bold hover:bg-emerald-600 active:scale-95 transition flex-shrink-0">
+                ${curTotals.hasData ? '당월 업데이트' : '+ 당월 입력'}
+              </button>
             </div>
-            <div class="w-full h-3 bg-[#F2F4F6] rounded-full overflow-hidden mt-3">
-              <div class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width:${goalPct}%"></div>
-            </div>
-            <p class="text-[11px] text-[#6B7684] mt-2">
-              ${decAmount >= goal ? '이번 달 목표를 달성했습니다! 대단해요 👏' : `목표 달성까지 ${formatWon(goal - decAmount)} 남았어요.`}
-            </p>
+            ${!curTotals.hasData ? `
+              <div class="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-between gap-2">
+                <p class="text-[11.5px] text-amber-800 font-medium">${formatMonthLabel(selectedStatsMonth)} 잔액 기록이 없어요.</p>
+                <button type="button" onclick="saveCurrentAsMonthSnapshot('${selectedStatsMonth}')" class="text-[11px] font-bold text-amber-800 bg-white border border-amber-200 px-2.5 py-1 rounded-lg flex-shrink-0">현재 잔액 저장</button>
+              </div>
+            ` : ''}
           </section>
 
-          <!-- Monthly Trend Chart -->
+          <!-- Top 3 Summary KPI Card -->
+          <section class="card p-4 bg-gradient-to-br from-[#191F28] to-[#2B3442] text-white border-0 shadow-md">
+            <div class="grid grid-cols-2 gap-3">
+              <div class="min-w-0">
+                <p class="text-[11px] text-gray-300 font-medium">총 보유 포인트</p>
+                <p class="text-[19px] font-extrabold mt-0.5 truncate">${formatWon(curTotals.hasData ? curTotals.totalWon : 0)}</p>
+                <p class="text-[10.5px] mt-0.5 ${balanceDiffWon === null ? 'text-gray-400' : (balanceDiffWon >= 0 ? 'text-emerald-300' : 'text-rose-300')}">
+                  ${balanceDiffWon === null ? '기준월' : `증감 ${formatDiffWon(balanceDiffWon)}`}
+                </p>
+              </div>
+              <div class="min-w-0 border-l border-white/10 pl-3">
+                <p class="text-[11px] text-emerald-300 font-medium">이번 달 총 순적립</p>
+                <p class="text-[19px] font-extrabold mt-0.5 truncate ${netEarnedWon === null ? 'text-gray-300' : (netEarnedWon >= 0 ? 'text-emerald-300' : 'text-rose-300')}">
+                  ${netEarnedWon === null ? '-' : formatDiffWon(netEarnedWon)}
+                </p>
+                <p class="text-[10.5px] text-gray-400 mt-0.5">증감+현금화+사용</p>
+              </div>
+              <div class="min-w-0 pt-2.5 border-t border-white/10">
+                <p class="text-[10.5px] text-blue-300 font-medium">이번 달 총 현금화</p>
+                <p class="text-[15px] font-bold mt-0.5 truncate">${formatWon(monthCashoutWon)}</p>
+              </div>
+              <div class="min-w-0 pt-2.5 border-t border-white/10 border-l border-white/10 pl-3">
+                <p class="text-[10.5px] text-amber-300 font-medium">이번 달 포인트 사용</p>
+                <p class="text-[15px] font-bold mt-0.5 truncate">${formatWon(monthUsedWon)}</p>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-white/10 text-[11px]">
+              <div>
+                <span class="text-emerald-300 font-semibold">현금화 가능</span>
+                <p class="font-bold mt-0.5">${formatWon(curTotals.cashableWon)}</p>
+                ${cashableDiff !== null ? `<p class="text-[9.5px] ${cashableDiff >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${formatDiffWon(cashableDiff)}</p>` : ''}
+              </div>
+              <div>
+                <span class="text-blue-300 font-semibold">준현금화</span>
+                <p class="font-bold mt-0.5">${formatWon(curTotals.semiWon)}</p>
+                ${semiDiff !== null ? `<p class="text-[9.5px] ${semiDiff >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${formatDiffWon(semiDiff)}</p>` : ''}
+              </div>
+              <div>
+                <span class="text-gray-300 font-semibold">현금화 불가</span>
+                <p class="font-bold mt-0.5">${formatWon(curTotals.nonCashWon)}</p>
+                ${nonCashDiff !== null ? `<p class="text-[9.5px] ${nonCashDiff >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${formatDiffWon(nonCashDiff)}</p>` : ''}
+              </div>
+            </div>
+          </section>
+
+          <!-- Per-App Month-over-Month Change & Net Earnings List -->
           <section class="card p-4">
-            <h2 class="text-[14px] font-bold text-[#191F28] mb-3">월별 수익 추이</h2>
-            <div class="relative h-56">
+            <div class="flex items-center justify-between mb-2">
+              <h2 class="text-[14px] font-bold text-[#191F28]">앱별 증감 · 실제 순적립</h2>
+              <span class="text-[11px] text-[#8B95A1]">${hasPrev ? `${Number(prevMonth.split('-')[1])}월 → ${Number(selectedStatsMonth.split('-')[1])}월` : '기준월'}</span>
+            </div>
+
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-2 mb-1">
+              ${['전체', ...CASHOUT_TYPES].map(t => {
+                const active = statsCashoutFilter === t;
+                return `<button type="button" onclick="setStatsCashoutFilter('${escapeAttr(t)}')" class="px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap flex-shrink-0 transition ${active ? 'bg-[#191F28] text-white' : 'bg-[#F2F4F6] text-[#6B7684]'}">${escapeHtml(t)}</button>`;
+              }).join('')}
+            </div>
+
+            ${appRows.length === 0 ? `
+              <p class="text-[12.5px] text-[#8B95A1] text-center py-6">표시할 기록이 없습니다. 상단의 <b>당월 입력</b>을 눌러 시작해 보세요.</p>
+            ` : `
+              <div class="divide-y divide-[#F2F4F6]">
+                ${appRows.map(r => `
+                  <div class="py-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-1.5 min-w-0">
+                        <span class="w-2 h-2 rounded-full flex-shrink-0" style="background:${r.color}"></span>
+                        <span class="text-[13.5px] font-bold text-[#191F28] truncate">${escapeHtml(r.name)}</span>
+                        <span class="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-md whitespace-nowrap flex-shrink-0 ${getCashoutBadgeClass(r.cashoutType)}">${escapeHtml(r.cashoutType)}</span>
+                      </div>
+                      <span class="text-[13px] font-extrabold flex-shrink-0 ${r.netWon === null ? 'text-[#191F28]' : diffTextClass(r.netWon)}">
+                        ${r.netWon === null ? formatWon(r.curWon) : `순적립 ${formatDiffWon(r.netWon)}`}
+                      </span>
+                    </div>
+                    <div class="flex items-center justify-between text-[11px] text-[#6B7684] mt-1 pl-3.5">
+                      <span>${hasPrev ? `${formatNum(r.prevPts)} → ${formatNum(r.curPts)}${escapeHtml(r.unit)}` : `보유 ${formatNum(r.curPts)}${escapeHtml(r.unit)}`}</span>
+                      <span>
+                        ${r.diffWon !== null ? `증감 <b class="${diffTextClass(r.diffWon)}">${formatDiffWon(r.diffWon)}</b>` : ''}
+                        ${r.cashoutWon > 0 ? ` · 현금화 <b class="text-blue-600">${formatWon(r.cashoutWon)}</b>` : ''}
+                        ${r.usedWon > 0 ? ` · 사용 <b class="text-amber-600">${formatWon(r.usedWon)}</b>` : ''}
+                      </span>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </section>
+
+          <!-- Monthly Stacked Bar Chart -->
+          <section class="card p-4">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-[14px] font-bold text-[#191F28]">월별 현금화 기준 잔액 추이</h2>
+              <span class="text-[11px] text-[#8B95A1]">${savedMonths.length}개월 기록</span>
+            </div>
+            <div class="relative h-52">
               <canvas id="monthlyChart"></canvas>
             </div>
           </section>
 
-          <!-- Per-App Share Chart -->
+          <!-- Cashout Type Doughnut Chart -->
           <section class="card p-4">
-            <h2 class="text-[14px] font-bold text-[#191F28] mb-3">앱별 보유 리워드 비중</h2>
-            <div class="relative h-56">
+            <h2 class="text-[14px] font-bold text-[#191F28] mb-3">${formatMonthLabel(selectedStatsMonth)} 현금화 비중</h2>
+            <div class="relative h-44">
               <canvas id="appShareChart"></canvas>
             </div>
           </section>
@@ -1329,62 +1849,53 @@
         destroyCharts();
         const monthlyCtx = document.getElementById('monthlyChart');
         if (monthlyCtx && window.Chart) {
-          const labels = state.monthlyHistory.map(h => h.month);
-          const data = state.monthlyHistory.map((h, i) => i === state.monthlyHistory.length - 1 ? decAmount : h.amount);
+          const labels = chartMonths.map(mk => `${Number(mk.split('-')[1])}월`);
+          const cashData = chartMonths.map(mk => computeMonthTotals(mk).cashableWon);
+          const semiData = chartMonths.map(mk => computeMonthTotals(mk).semiWon);
+          const nonData = chartMonths.map(mk => computeMonthTotals(mk).nonCashWon);
           charts.monthly = new Chart(monthlyCtx, {
             type: 'bar',
             data: {
               labels,
-              datasets: [{
-                label: '수익(원)',
-                data,
-                backgroundColor: data.map((_, i) => i === data.length - 1 ? '#10B981' : '#D1FAE5'),
-                borderRadius: 8,
-                barThickness: 24
-              }]
+              datasets: [
+                { label: '현금화 가능', data: cashData, backgroundColor: '#10B981', borderRadius: 4 },
+                { label: '준현금화', data: semiData, backgroundColor: '#3B82F6', borderRadius: 4 },
+                { label: '현금화 불가', data: nonData, backgroundColor: '#CBD5E1', borderRadius: 4 }
+              ]
             },
             options: {
               responsive: true,
               maintainAspectRatio: false,
               plugins: {
-                legend: { display: false },
+                legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } },
                 tooltip: {
-                  callbacks: { label: ctx => formatWon(ctx.raw) }
+                  callbacks: { label: (c) => `${c.dataset.label}: ${formatWon(c.raw || 0)}` }
                 }
               },
               scales: {
+                x: { stacked: true, grid: { display: false } },
                 y: {
+                  stacked: true,
                   beginAtZero: true,
-                  grid: { color: '#F2F4F6' },
-                  ticks: {
-                    font: { size: 11 },
-                    color: '#8B95A1',
-                    callback: v => (v / 1000) + '천원'
-                  }
-                },
-                x: {
-                  grid: { display: false },
-                  ticks: { font: { size: 12, weight: '600' }, color: '#4E5968' }
+                  ticks: { callback: (v) => v >= 1000 ? `${Math.round(v / 1000)}천` : v, font: { size: 10 } }
                 }
               }
             }
           });
         }
 
-        const appCtx = document.getElementById('appShareChart');
-        if (appCtx && window.Chart) {
-          const appLabels = state.apps.map(a => a.name);
-          const appValues = state.apps.map(a => Math.max(0, Math.round((Number(a.currentPoints) || 0) * (Number(a.cashRatio) || 1))));
-          const appColors = state.apps.map(a => a.color || '#10B981');
-          charts.share = new Chart(appCtx, {
+        const shareCtx = document.getElementById('appShareChart');
+        if (shareCtx && window.Chart) {
+          const vals = [curTotals.cashableWon, curTotals.semiWon, curTotals.nonCashWon];
+          const sumVals = vals.reduce((a, b) => a + b, 0);
+          charts.share = new Chart(shareCtx, {
             type: 'doughnut',
             data: {
-              labels: appLabels,
+              labels: ['현금화 가능', '준현금화', '현금화 불가능'],
               datasets: [{
-                data: appValues,
-                backgroundColor: appColors,
-                borderWidth: 2,
-                borderColor: '#FFFFFF'
+                data: sumVals > 0 ? vals : [1, 0, 0],
+                backgroundColor: sumVals > 0 ? ['#10B981', '#3B82F6', '#CBD5E1'] : ['#E5E8EB', '#E5E8EB', '#E5E8EB'],
+                borderWidth: 0
               }]
             },
             options: {
@@ -1392,22 +1903,21 @@
               maintainAspectRatio: false,
               cutout: '62%',
               plugins: {
-                legend: {
-                  position: 'bottom',
-                  labels: { boxWidth: 10, font: { size: 11 }, color: '#4E5968', padding: 12 }
-                },
+                legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } },
                 tooltip: {
-                  callbacks: { label: ctx => `${ctx.label}: ${formatWon(ctx.raw)}` }
+                  enabled: sumVals > 0,
+                  callbacks: {
+                    label: (c) => {
+                      const pct = sumVals > 0 ? Math.round((c.raw / sumVals) * 100) : 0;
+                      return `${c.label}: ${formatWon(c.raw || 0)} (${pct}%)`;
+                    }
+                  }
                 }
               }
             }
           });
         }
-      }, 20);
-    }
-
-    function getCurrentMonthTotal() {
-      return getTotalSettledWon() + getTodaySummary().earnedWon;
+      }, 40);
     }
 
     function renderSettlements() {
